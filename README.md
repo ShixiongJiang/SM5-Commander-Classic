@@ -2,16 +2,25 @@
 
 《真·三國無雙 5》繁体中文 PC 版的战场指挥模组。包含 45 个剧本、战前编辑器、F6 军令面板、计策、武将个性和战报。电脑使用经典版的规则指挥逻辑，无需模型或 GPU 推理。
 
-**[下载 Classic v1.0.0 ZIP](https://github.com/ShixiongJiang/SM5-Commander-Classic/archive/refs/tags/v1.0.0.zip)** · [English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
+**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/ShixiongJiang/SM5-Commander-Classic/releases/download/v1.1.0/SM5-Commander-Classic.exe)**
 
-## 首次安装
+[English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
 
-1. 准备 Windows 64 位和自己安装的繁体中文版游戏。先退出游戏，备份存档和游戏数据。请使用有写入权限的游戏目录。
-2. 安装 [Python 3.13 Windows 64 位版](https://www.python.org/downloads/windows/)，保留默认的 Tcl/Tk 和 Python Launcher 组件。无需安装其他 Python 包。
-3. 将 ZIP **完整解压**到游戏目录以外的文件夹，双击 `Install.cmd`，选择游戏目录中的 `SM5_WIN.exe`。
-4. 安装成功后会打开游戏目录里的 `CommanderMod` 文件夹。以后请从这里双击 **`Play.cmd`**，或用 **`Editor.cmd`** 编辑剧本并启动。可以为这两个文件创建桌面快捷方式。
+## 双击启动
 
-安装器会核对 `SM5_WIN.exe`、`LINKDATA_T.IDX`、`LINKDATA_T.BIN` 和 45 个剧本。已有 `CommanderMod` 时会停止安装。请先用原有模组还原游戏并另行备份，避免合并目录。游戏、个人存档和自创武将均不随包分发。
+1. 关闭游戏。下载上方的 **SM5-Commander-Classic.exe**。不需要安装 Python、下载 ZIP 或手动解压。
+2. 双击运行。第一次选择自己安装的繁体中文 PC 版 **SM5_WIN.exe**。如果将下载的 EXE 放在游戏主程序旁边，启动器会自动找到游戏。
+3. 启动器核对游戏文件，在游戏目录内建立 **CommanderClassic** 文件夹，随后自动启动游戏。以后双击同一个 EXE 即可。进入战场后按 **F6** 指挥我军。
+
+需要 Windows 10 或 11 x64、受支持的原版游戏和可写的游戏目录。建议先备份游戏和存档。启动器自带独立运行环境，不修改系统 Python 或系统 PATH。仅在本机保存游戏位置。按住 Shift 再打开启动器可重新选择游戏。
+
+| 其他操作 | 打开游戏目录里的 CommanderClassic 文件夹 |
+| --- | --- |
+| 修改剧本、武将或部队 | 双击 `Editor.cmd` |
+| 没有保留下载的 EXE | 双击 `Play.cmd` |
+| 异常退出后还原 | 关闭游戏，双击 `Restore.cmd`，等待完成提示 |
+
+**已有 1.0 版**　请先退出旧版并完成还原。新版使用单独的 `CommanderClassic` 文件夹，保留旧版 `CommanderMod`，不会自动迁移个人编辑。不要同时运行两个版本。
 
 ## 游戏内操作
 
@@ -25,19 +34,26 @@
 
 ## 还原与排错
 
-- **异常退出或卸载**　关闭游戏，在已安装的 `CommanderMod` 中运行 `Restore.cmd`。还原成功后即可启动原版。卸载前备份 `Deployments` 中的个人编辑和 `BattleReports` 中的战报，再移走模组目录。
+- **异常退出或卸载**　关闭游戏，在已安装的 `CommanderClassic` 中运行 `Restore.cmd`。还原成功后即可启动原版。卸载前备份 `Deployments` 中的个人编辑和 `BattleReports` 中的战报，再移走模组目录。
 - **版本不符**　只支持通过校验的繁体中文版。请检查是否装有其他修改游戏数据的模组。请勿跳过校验或从其他玩家处复制备份。
-- **没有面板**　确认从已安装的 `Play.cmd` 启动，进入战场后按 F6。游戏与模组应使用相同权限。错误记录位于 `CommanderMod/last-session.log`。
+- **没有面板**　确认从 Classic 启动器或已安装的 `Play.cmd` 启动，进入战场后按 F6。游戏与模组应使用相同权限。错误记录位于 `CommanderClassic/last-session.log`。
 
 ## English setup
 
-This fixed release uses the classic rule-based commander. It includes the 45 scenarios, pre-battle editor, orders, stratagems and battle reports. The game and mod interface use Traditional Chinese.
+**[Download the Windows EXE](https://github.com/ShixiongJiang/SM5-Commander-Classic/releases/download/v1.1.0/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
 
-1. Close the game and back up your saves and game data. Use your own supported Traditional Chinese PC edition in a writable folder on 64-bit Windows.
-2. Install [64-bit Python 3.13](https://www.python.org/downloads/windows/) with Tcl/Tk and the Python launcher. No pip packages are needed.
-3. Extract the entire ZIP outside the game folder. Double-click **Install.cmd** and select **SM5_WIN.exe**. Installation checks the executable, archive and scenario records before preparing local backups. An existing CommanderMod folder is preserved.
-4. Open **CommanderMod** beside the game executable. Use **Play.cmd** to play or **Editor.cmd** to edit deployments and launch. In battle, **F6** commands your army. **F7** inspects the opposing army in single-player. **F8** toggles the movement boost. Single-player attack protection remains active.
+1. Close the game and back up your saves. You need a writable installation of the supported Traditional Chinese PC edition.
+2. Double-click **SM5-Commander-Classic.exe**. Choose **SM5_WIN.exe** the first time, or put the download next to it for automatic detection.
+3. The launcher checks the game files, creates a **CommanderClassic** folder beside the game and starts the game. Use the same download each time. Hold Shift while opening it to pick a different game folder.
 
-The mod changes local game memory during play and temporarily stages scenario, model and font changes in the game archive. Let the launcher restore the archive after quitting. After a crash or before uninstalling, close the game and run **Restore.cmd** from the installed folder. Wait for confirmation before moving the folder. Keep your own deployments and reports if you want to reuse them.
+**F6** commands your army. **F7** inspects the opposing army in single-player. **F8** toggles the movement boost. Single-player attack protection stays active. The classic rule-based commander runs locally. The interface and reports use Traditional Chinese.
 
-The installer accepts the game executable with SHA-256 `e4a2e2a1fdef3b6ea7244512c623691e671bc7f74a38b3f1d8bb327715eb6c74`. This is an unofficial offline mod. The original game is required.
+In the installed **CommanderClassic** folder, **Editor.cmd** opens the pre-battle editor and **Play.cmd** launches the game. Both use the bundled runtime. The launcher stores the game folder in `%LOCALAPPDATA%\SM5-Commander-Classic\game.txt`. Version 1.0 installations in `CommanderMod` stay separate. Restore the old version before using this one. Personal edits are not copied automatically.
+
+The mod changes local game memory during play and temporarily stages scenario, model and font changes in the game archive. Wait for restoration after quitting. After a crash or before uninstalling, close the game and run **Restore.cmd** in **CommanderClassic**. Wait for confirmation before moving that folder. Keep your personal `Deployments` and `BattleReports` if needed.
+
+The launcher accepts the game executable with SHA-256 `e4a2e2a1fdef3b6ea7244512c623691e671bc7f74a38b3f1d8bb327715eb6c74`. This is an unofficial offline mod. The original game is required.
+
+### Building the executable
+
+For developers with a clean checkout, run `py -3.13 packaging/build_exe.py` on 64-bit Windows with Git and the .NET Framework C# compiler. The script verifies pinned [CPython runtime and Tcl/Tk inputs](https://www.python.org/ftp/python/3.13.17/) and writes the executable to a separate `classic-build` directory beside the checkout. The installed runtime includes Python's LICENSE.txt and Tcl/Tk license.terms files. Use `SM5-Commander-Classic.exe --check --game "path to game folder"` to install and validate without launching a battle. This command creates local mod files and backups and leaves the game archive unchanged.

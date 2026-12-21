@@ -7,6 +7,13 @@ if /i "%~1"=="editor" set "action=editor"
 if /i "%~1"=="restore" set "action=restore"
 
 set "pytag="
+if exist "%~dp0runtime\python.exe" (
+    set "pyexe=%~dp0runtime\python.exe"
+    set "TCL_LIBRARY=%~dp0runtime\tcl\tcl8.6"
+    set "TK_LIBRARY=%~dp0runtime\tcl\tk8.6"
+    if /i "%action%"=="install" set "action=play"
+    goto check
+)
 set "pyexe=%LocalAppData%\Programs\Python\Python313\python.exe"
 if exist "%pyexe%" goto check
 set "pyexe=%ProgramFiles%\Python313\python.exe"
