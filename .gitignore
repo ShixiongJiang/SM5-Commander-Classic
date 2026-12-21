@@ -1,0 +1,12 @@
+/YellowTurbans.*
+/Backups/**/*.bin
+/Deployments/active-*
+/BattleReports/
+/tools/
+__pycache__/
+*.pyc
+/*.txt
+/*.log
+/*.json
+/*.tmp
+/*.request

@@ -1,0 +1,5200 @@
+{
+  "officers": {
+    "4000": {
+      "name": "姜維",
+      "source": "姜維",
+      "tier": 2,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        91,
+        89,
+        90,
+        80
+      ],
+      "raw": [
+        "妙算",
+        "石兵",
+        "胆力",
+        "一心",
+        "封殺"
+      ],
+      "selected": [
+        "妙算",
+        "石兵",
+        "胆力",
+        "一心",
+        "封殺"
+      ],
+      "signature": "兵法傳承",
+      "labels": [
+        "兵法傳承",
+        "妙算",
+        "石兵",
+        "膽力",
+        "一心",
+        "封殺"
+      ],
+      "action": "order",
+      "tactic": "field ranged tempo 12,trap self scheme 16,pressed self evade 14"
+    },
+    "4001": {
+      "name": "盧植",
+      "source": "盧植",
+      "tier": 3,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        86,
+        63,
+        82,
+        85
+      ],
+      "raw": [
+        "崩壁",
+        "泰然",
+        "明鏡",
+        "名声",
+        "学者"
+      ],
+      "selected": [
+        "崩壁",
+        "泰然",
+        "明鏡",
+        "名声",
+        "学者"
+      ],
+      "signature": "盧門授業",
+      "labels": [
+        "盧門授業",
+        "崩壁",
+        "泰然",
+        "明鏡",
+        "名聲",
+        "學者"
+      ],
+      "action": "together best advance 2",
+      "tactic": "siege foot tempo 9,ally friends ward 12"
+    },
+    "4002": {
+      "name": "鄒靖",
+      "source": "鄒靖",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        72,
+        65,
+        66,
+        68
+      ],
+      "raw": [
+        "召募",
+        "親烏",
+        "親鮮"
+      ],
+      "selected": [
+        "召募",
+        "親烏",
+        "親鮮"
+      ],
+      "signature": "幽州募士",
+      "labels": [
+        "幽州募士",
+        "召募",
+        "親烏",
+        "親鮮"
+      ],
+      "action": "rookie own march 7 12",
+      "tactic": "early foot hp 5"
+    },
+    "4003": {
+      "name": "吳匡",
+      "source": "呉匡",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        64,
+        75,
+        45,
+        61
+      ],
+      "raw": [
+        "怒髪"
+      ],
+      "selected": [
+        "怒髪"
+      ],
+      "signature": "宮門奮怒",
+      "labels": [
+        "宮門奮怒",
+        "怒髮"
+      ],
+      "action": "allyhurt self swift 4 16",
+      "tactic": "hurt foot attack 6"
+    },
+    "4004": {
+      "name": "何苗",
+      "source": "何苗",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        35,
+        46,
+        34,
+        32
+      ],
+      "raw": [
+        "徴税",
+        "浪費",
+        "高慢"
+      ],
+      "selected": [
+        "徴税",
+        "浪費",
+        "高慢"
+      ],
+      "signature": null,
+      "labels": [
+        "徵稅",
+        "浪費",
+        "高慢"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4005": {
+      "name": "祖茂",
+      "source": "祖茂",
+      "tier": 5,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        70,
+        71,
+        62,
+        63
+      ],
+      "raw": [
+        "血路"
+      ],
+      "selected": [
+        "血路"
+      ],
+      "signature": "赤幘引敵",
+      "labels": [
+        "赤幘引敵",
+        "血路"
+      ],
+      "action": "allyhurt weak cover 22 16",
+      "tactic": "few self evade 11"
+    },
+    "4006": {
+      "name": "于毒",
+      "source": "于毒",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        58,
+        72,
+        44,
+        28
+      ],
+      "raw": [
+        "賊徒",
+        "猪突",
+        "短慮"
+      ],
+      "selected": [
+        "賊徒",
+        "猪突",
+        "短慮"
+      ],
+      "signature": null,
+      "labels": [
+        "賊徒",
+        "莽撞",
+        "短慮"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4007": {
+      "name": "張闓",
+      "source": "張闓",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        35,
+        66,
+        8,
+        10
+      ],
+      "raw": [
+        "賊徒",
+        "功名",
+        "強欲"
+      ],
+      "selected": [
+        "賊徒",
+        "功名",
+        "強欲"
+      ],
+      "signature": null,
+      "labels": [
+        "賊徒",
+        "功名",
+        "強欲"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4008": {
+      "name": "李樂",
+      "source": "李楽",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        57,
+        70,
+        36,
+        17
+      ],
+      "raw": [
+        "賊徒",
+        "功名",
+        "強欲"
+      ],
+      "selected": [
+        "賊徒",
+        "功名",
+        "強欲"
+      ],
+      "signature": null,
+      "labels": [
+        "賊徒",
+        "功名",
+        "強欲"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4009": {
+      "name": "管承",
+      "source": "管承",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        63,
+        71,
+        24,
+        25
+      ],
+      "raw": [
+        "水戦",
+        "賊徒"
+      ],
+      "selected": [
+        "水戦",
+        "賊徒"
+      ],
+      "signature": null,
+      "labels": [
+        "水戰",
+        "賊徒"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4010": {
+      "name": "潘鳳",
+      "source": "潘鳳",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        56,
+        77,
+        4,
+        25
+      ],
+      "raw": [
+        "豪傑"
+      ],
+      "selected": [
+        "豪傑"
+      ],
+      "signature": "開山大斧",
+      "labels": [
+        "開山大斧",
+        "豪傑"
+      ],
+      "action": "rookie self fervor 12 18",
+      "tactic": "duel self evade 8"
+    },
+    "4011": {
+      "name": "方悅",
+      "source": "方悦",
+      "tier": 5,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        68,
+        80,
+        44,
+        48
+      ],
+      "raw": [
+        "豪傑"
+      ],
+      "selected": [
+        "豪傑"
+      ],
+      "signature": "河內迎鋒",
+      "labels": [
+        "河內迎鋒",
+        "豪傑"
+      ],
+      "action": "duel self brace 10 12",
+      "tactic": "early horse tempo 6"
+    },
+    "4012": {
+      "name": "武安國",
+      "source": "武安国",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        68,
+        83,
+        34,
+        27
+      ],
+      "raw": [
+        "豪傑",
+        "粉砕",
+        "猪突"
+      ],
+      "selected": [
+        "豪傑",
+        "粉砕",
+        "猪突"
+      ],
+      "signature": "北海重錘",
+      "labels": [
+        "北海重錘",
+        "豪傑",
+        "粉碎",
+        "莽撞"
+      ],
+      "action": "greater focusfoe expose 8 10",
+      "tactic": "siege foot attack 8"
+    },
+    "4013": {
+      "name": "穆順",
+      "source": "穆順",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        52,
+        77,
+        11,
+        22
+      ],
+      "raw": [
+        "功名"
+      ],
+      "selected": [
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4014": {
+      "name": "鮑信",
+      "source": "鮑信",
+      "tier": 4,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        77,
+        67,
+        81,
+        83
+      ],
+      "raw": [
+        "不屈",
+        "督励",
+        "召募",
+        "寡欲",
+        "輿望"
+      ],
+      "selected": [
+        "不屈",
+        "督励",
+        "召募",
+        "寡欲",
+        "輿望"
+      ],
+      "signature": "濟北援軍",
+      "labels": [
+        "濟北援軍",
+        "不屈",
+        "督勵",
+        "召募",
+        "寡欲",
+        "輿望"
+      ],
+      "action": "rejoin rescuer protect 20 15",
+      "tactic": "few friends ward 12"
+    },
+    "4015": {
+      "name": "馬騰",
+      "source": "馬騰",
+      "tier": 3,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        82,
+        80,
+        51,
+        89
+      ],
+      "raw": [
+        "疾走",
+        "一心",
+        "不屈",
+        "親羌",
+        "直情"
+      ],
+      "selected": [
+        "疾走",
+        "一心",
+        "不屈",
+        "親羌",
+        "直情"
+      ],
+      "signature": "西涼義騎",
+      "labels": [
+        "西涼義騎",
+        "疾走",
+        "一心",
+        "不屈",
+        "親羌",
+        "直情"
+      ],
+      "action": "open horse charge 12 15",
+      "tactic": "field horse tempo 10,early horse hp 8"
+    },
+    "4016": {
+      "name": "王匡",
+      "source": "王匡",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        65,
+        57,
+        61,
+        80
+      ],
+      "raw": [
+        "運搬",
+        "慰撫",
+        "輿望"
+      ],
+      "selected": [
+        "運搬",
+        "慰撫",
+        "輿望"
+      ],
+      "signature": null,
+      "labels": [
+        "運搬",
+        "慰撫",
+        "輿望"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4017": {
+      "name": "張楊",
+      "source": "張楊",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        72,
+        70,
+        67,
+        70
+      ],
+      "raw": [
+        "調達",
+        "召募"
+      ],
+      "selected": [
+        "調達",
+        "召募"
+      ],
+      "signature": "河內接濟",
+      "labels": [
+        "河內接濟",
+        "調達",
+        "召募"
+      ],
+      "action": "rejoin ally supply 10 20",
+      "tactic": "ally shield hp 5"
+    },
+    "4018": {
+      "name": "張繡",
+      "source": "張繍",
+      "tier": 4,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        80,
+        73,
+        62,
+        60
+      ],
+      "raw": [
+        "長駆",
+        "調練",
+        "改修"
+      ],
+      "selected": [
+        "長駆",
+        "調練",
+        "改修"
+      ],
+      "signature": "宛城夜襲",
+      "labels": [
+        "宛城夜襲",
+        "長驅",
+        "調練",
+        "改修"
+      ],
+      "action": "raid own wheel 13 14",
+      "tactic": "raid self scheme 12,early horse tempo 8"
+    },
+    "4019": {
+      "name": "崔勇",
+      "source": "崔勇",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        51,
+        63,
+        31,
+        30
+      ],
+      "raw": [
+        "猪突"
+      ],
+      "selected": [
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4020": {
+      "name": "伍習",
+      "source": "伍習",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        53,
+        64,
+        42,
+        32
+      ],
+      "raw": [
+        "猪突"
+      ],
+      "selected": [
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4021": {
+      "name": "左靈",
+      "source": "左霊",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 49,
+      "stats": [
+        47,
+        42,
+        49,
+        41
+      ],
+      "raw": [
+        "功名"
+      ],
+      "selected": [
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4022": {
+      "name": "董璜",
+      "source": "董璜",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        43,
+        37,
+        26,
+        25
+      ],
+      "raw": [
+        "徴税",
+        "浪費"
+      ],
+      "selected": [
+        "徴税",
+        "浪費"
+      ],
+      "signature": null,
+      "labels": [
+        "徵稅",
+        "浪費"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4023": {
+      "name": "楊定",
+      "source": "楊定",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        62,
+        60,
+        46,
+        37
+      ],
+      "raw": [
+        "功名"
+      ],
+      "selected": [
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4024": {
+      "name": "魏越",
+      "source": "魏越",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        66,
+        77,
+        34,
+        32
+      ],
+      "raw": [
+        "山戦",
+        "粉砕",
+        "猪突"
+      ],
+      "selected": [
+        "山戦",
+        "粉砕",
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "山戰",
+        "粉碎",
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4025": {
+      "name": "成廉",
+      "source": "成廉",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        63,
+        73,
+        36,
+        34
+      ],
+      "raw": [
+        "山戦",
+        "猪突"
+      ],
+      "selected": [
+        "山戦",
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "山戰",
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4026": {
+      "name": "李通",
+      "source": "李通",
+      "tier": 4,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        73,
+        81,
+        57,
+        65
+      ],
+      "raw": [
+        "掃討",
+        "徴税",
+        "動員",
+        "猪突"
+      ],
+      "selected": [
+        "掃討",
+        "徴税",
+        "動員",
+        "猪突"
+      ],
+      "signature": "破圍拔柵",
+      "labels": [
+        "破圍拔柵",
+        "掃討",
+        "徵稅",
+        "動員",
+        "莽撞"
+      ],
+      "action": "danger own march 10 14",
+      "tactic": "pressed foot tempo 8"
+    },
+    "4027": {
+      "name": "劉岱",
+      "source": "劉岱",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        53,
+        65,
+        34,
+        42
+      ],
+      "raw": [
+        "功名",
+        "浪費",
+        "惰弱"
+      ],
+      "selected": [
+        "功名",
+        "浪費",
+        "惰弱"
+      ],
+      "signature": null,
+      "labels": [
+        "功名",
+        "浪費",
+        "惰弱"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4028": {
+      "name": "路招",
+      "source": "路招",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        67,
+        74,
+        21,
+        27
+      ],
+      "raw": [
+        "功名"
+      ],
+      "selected": [
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4029": {
+      "name": "任峻",
+      "source": "任峻",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        67,
+        60,
+        62,
+        58
+      ],
+      "raw": [
+        "屯田",
+        "運搬",
+        "工面"
+      ],
+      "selected": [
+        "屯田",
+        "運搬",
+        "工面"
+      ],
+      "signature": null,
+      "labels": [
+        "屯田",
+        "運搬",
+        "工面"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4030": {
+      "name": "許定",
+      "source": "許定",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        43,
+        60,
+        22,
+        38
+      ],
+      "raw": [
+        "召募"
+      ],
+      "selected": [
+        "召募"
+      ],
+      "signature": null,
+      "labels": [
+        "召募"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4031": {
+      "name": "孫觀",
+      "source": "孫観",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        71,
+        75,
+        51,
+        56
+      ],
+      "raw": [
+        "森戦",
+        "慰撫"
+      ],
+      "selected": [
+        "森戦",
+        "慰撫"
+      ],
+      "signature": "泰山險徑",
+      "labels": [
+        "泰山險徑",
+        "森戰",
+        "慰撫"
+      ],
+      "action": "high own march 9 15",
+      "tactic": "above foot attack 9"
+    },
+    "4032": {
+      "name": "楊醜",
+      "source": "楊醜",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        52,
+        65,
+        42,
+        23
+      ],
+      "raw": [
+        "小心"
+      ],
+      "selected": [
+        "小心"
+      ],
+      "signature": null,
+      "labels": [
+        "小心"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4033": {
+      "name": "孫賁",
+      "source": "孫賁",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        63,
+        67,
+        40,
+        49
+      ],
+      "raw": [
+        "召募"
+      ],
+      "selected": [
+        "召募"
+      ],
+      "signature": null,
+      "labels": [
+        "召募"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4034": {
+      "name": "吳景",
+      "source": "呉景",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        68,
+        65,
+        54,
+        66
+      ],
+      "raw": [
+        "動員",
+        "召募"
+      ],
+      "selected": [
+        "動員",
+        "召募"
+      ],
+      "signature": null,
+      "labels": [
+        "動員",
+        "召募"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4035": {
+      "name": "孫輔",
+      "source": "孫輔",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        67,
+        65,
+        48,
+        43
+      ],
+      "raw": [
+        "長駆"
+      ],
+      "selected": [
+        "長駆"
+      ],
+      "signature": null,
+      "labels": [
+        "長驅"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4036": {
+      "name": "秦松",
+      "source": "秦松",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        15,
+        17,
+        66,
+        60
+      ],
+      "raw": [
+        "小心",
+        "優柔"
+      ],
+      "selected": [
+        "小心",
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4037": {
+      "name": "田楷",
+      "source": "田楷",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        68,
+        65,
+        57,
+        63
+      ],
+      "raw": [
+        "召募",
+        "浪費"
+      ],
+      "selected": [
+        "召募",
+        "浪費"
+      ],
+      "signature": null,
+      "labels": [
+        "召募",
+        "浪費"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4038": {
+      "name": "孫河",
+      "source": "孫河",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        71,
+        74,
+        45,
+        60
+      ],
+      "raw": [
+        "一心"
+      ],
+      "selected": [
+        "一心"
+      ],
+      "signature": null,
+      "labels": [
+        "一心"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4039": {
+      "name": "張紘",
+      "source": "張紘",
+      "tier": 4,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        24,
+        22,
+        86,
+        84
+      ],
+      "raw": [
+        "築城",
+        "名声",
+        "文化",
+        "人脈",
+        "論客"
+      ],
+      "selected": [
+        "築城",
+        "名声",
+        "文化",
+        "人脈",
+        "論客"
+      ],
+      "signature": "江東遠略",
+      "labels": [
+        "江東遠略",
+        "築城",
+        "名聲",
+        "文化",
+        "人脈",
+        "論客"
+      ],
+      "action": "wits partner focus 2 22",
+      "tactic": "ally friends ward 13"
+    },
+    "4040": {
+      "name": "宋謙",
+      "source": "宋謙",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        66,
+        78,
+        42,
+        64
+      ],
+      "raw": [
+        "護衛"
+      ],
+      "selected": [
+        "護衛"
+      ],
+      "signature": "帳下擋鋒",
+      "labels": [
+        "帳下擋鋒",
+        "護衛"
+      ],
+      "action": "parry chief shelter 19 12",
+      "tactic": "sub deputy hp 5"
+    },
+    "4041": {
+      "name": "孫邵",
+      "source": "孫邵",
+      "tier": 5,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        17,
+        33,
+        79,
+        71
+      ],
+      "raw": [
+        "智嚢",
+        "名声"
+      ],
+      "selected": [
+        "智嚢",
+        "名声"
+      ],
+      "signature": "江東相業",
+      "labels": [
+        "江東相業",
+        "智囊",
+        "名聲"
+      ],
+      "action": "hold camp reserve 4 18",
+      "tactic": "fort guard tempo 7"
+    },
+    "4042": {
+      "name": "許靖",
+      "source": "許靖",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        3,
+        5,
+        67,
+        68
+      ],
+      "raw": [
+        "名声",
+        "人脈"
+      ],
+      "selected": [
+        "名声",
+        "人脈"
+      ],
+      "signature": null,
+      "labels": [
+        "名聲",
+        "人脈"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4043": {
+      "name": "潘臨",
+      "source": "潘臨",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        63,
+        76,
+        28,
+        25
+      ],
+      "raw": [
+        "山越",
+        "功名"
+      ],
+      "selected": [
+        "山越",
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "山越",
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4044": {
+      "name": "王忠",
+      "source": "王忠",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        44,
+        57,
+        21,
+        20
+      ],
+      "raw": [
+        "工面",
+        "小心",
+        "動転",
+        "短慮"
+      ],
+      "selected": [
+        "工面",
+        "小心",
+        "動転",
+        "短慮"
+      ],
+      "signature": null,
+      "labels": [
+        "工面",
+        "小心",
+        "動轉",
+        "短慮"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4045": {
+      "name": "雷緒",
+      "source": "雷緒",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        65,
+        68,
+        34,
+        22
+      ],
+      "raw": [
+        "動員",
+        "賊徒",
+        "功名"
+      ],
+      "selected": [
+        "動員",
+        "賊徒",
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "動員",
+        "賊徒",
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4046": {
+      "name": "鍾繇",
+      "source": "鍾繇",
+      "tier": 4,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        70,
+        24,
+        76,
+        77
+      ],
+      "raw": [
+        "調達",
+        "振興",
+        "法律",
+        "文化",
+        "能吏"
+      ],
+      "selected": [
+        "調達",
+        "振興",
+        "法律",
+        "文化",
+        "能吏"
+      ],
+      "signature": "關中鎮撫",
+      "labels": [
+        "關中鎮撫",
+        "調達",
+        "振興",
+        "法律",
+        "文化",
+        "能吏"
+      ],
+      "action": "holdfast camp stabilize 1 22",
+      "tactic": "fort guard tempo 8,fort line hp 5"
+    },
+    "4047": {
+      "name": "趙儼",
+      "source": "趙儼",
+      "tier": 5,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        72,
+        61,
+        71,
+        74
+      ],
+      "raw": [
+        "明鏡",
+        "運搬",
+        "法律"
+      ],
+      "selected": [
+        "明鏡",
+        "運搬",
+        "法律"
+      ],
+      "signature": "樊城解危",
+      "labels": [
+        "樊城解危",
+        "明鏡",
+        "運搬",
+        "法律"
+      ],
+      "action": "breakaway peers protect 20 14",
+      "tactic": "pressed shield hp 7"
+    },
+    "4048": {
+      "name": "杜襲",
+      "source": "杜襲",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        73,
+        58,
+        77,
+        64
+      ],
+      "raw": [
+        "山戦",
+        "農政",
+        "召募"
+      ],
+      "selected": [
+        "山戦",
+        "農政",
+        "召募"
+      ],
+      "signature": null,
+      "labels": [
+        "山戰",
+        "農政",
+        "召募"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4049": {
+      "name": "蔣義渠",
+      "source": "蒋義渠",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        71,
+        58,
+        59,
+        57
+      ],
+      "raw": [
+        "召募",
+        "消火"
+      ],
+      "selected": [
+        "召募",
+        "消火"
+      ],
+      "signature": "黎陽收兵",
+      "labels": [
+        "黎陽收兵",
+        "召募",
+        "消火"
+      ],
+      "action": "rejoin weak shelter 17 14",
+      "tactic": "few shield hp 5"
+    },
+    "4050": {
+      "name": "焦觸",
+      "source": "焦触",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        65,
+        72,
+        33,
+        39
+      ],
+      "raw": [
+        "猪突"
+      ],
+      "selected": [
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4051": {
+      "name": "馬延",
+      "source": "馬延",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        47,
+        60,
+        28,
+        36
+      ],
+      "raw": [
+        "小心"
+      ],
+      "selected": [
+        "小心"
+      ],
+      "signature": null,
+      "labels": [
+        "小心"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4052": {
+      "name": "韓範",
+      "source": "韓範",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        48,
+        52,
+        59,
+        50
+      ],
+      "raw": [
+        "小心",
+        "優柔"
+      ],
+      "selected": [
+        "小心",
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4053": {
+      "name": "尹楷",
+      "source": "尹楷",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        54,
+        56,
+        42,
+        43
+      ],
+      "raw": [
+        "直情"
+      ],
+      "selected": [
+        "直情"
+      ],
+      "signature": null,
+      "labels": [
+        "直情"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4054": {
+      "name": "管統",
+      "source": "管統",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        64,
+        68,
+        32,
+        53
+      ],
+      "raw": [
+        "不屈"
+      ],
+      "selected": [
+        "不屈"
+      ],
+      "signature": null,
+      "labels": [
+        "不屈"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4055": {
+      "name": "李封",
+      "source": "李封",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        58,
+        65,
+        38,
+        54
+      ],
+      "raw": [
+        "短慮"
+      ],
+      "selected": [
+        "短慮"
+      ],
+      "signature": null,
+      "labels": [
+        "短慮"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4056": {
+      "name": "賀齊",
+      "source": "賀斉",
+      "tier": 3,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        82,
+        73,
+        72,
+        73
+      ],
+      "raw": [
+        "水戦",
+        "森戦",
+        "昂揚",
+        "親越",
+        "浪費"
+      ],
+      "selected": [
+        "水戦",
+        "森戦",
+        "昂揚",
+        "親越",
+        "浪費"
+      ],
+      "signature": "平越精兵",
+      "labels": [
+        "平越精兵",
+        "水戰",
+        "森戰",
+        "昂揚",
+        "親越",
+        "浪費"
+      ],
+      "action": "high own rapid 13 16",
+      "tactic": "above bow attack 10,river army tempo 8"
+    },
+    "4057": {
+      "name": "司馬朗",
+      "source": "司馬朗",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        20,
+        21,
+        71,
+        83
+      ],
+      "raw": [
+        "解毒",
+        "振興",
+        "輿望"
+      ],
+      "selected": [
+        "解毒",
+        "振興",
+        "輿望"
+      ],
+      "signature": null,
+      "labels": [
+        "解毒",
+        "振興",
+        "輿望"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4058": {
+      "name": "薛蘭",
+      "source": "薛蘭",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        60,
+        58,
+        40,
+        55
+      ],
+      "raw": [
+        "動転"
+      ],
+      "selected": [
+        "動転"
+      ],
+      "signature": null,
+      "labels": [
+        "動轉"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4059": {
+      "name": "陳泰",
+      "source": "陳泰",
+      "tier": 3,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        84,
+        73,
+        86,
+        77
+      ],
+      "raw": [
+        "山戦",
+        "沈着",
+        "罠破",
+        "名声"
+      ],
+      "selected": [
+        "山戦",
+        "沈着",
+        "罠破",
+        "名声"
+      ],
+      "signature": "料敵先機",
+      "labels": [
+        "料敵先機",
+        "山戰",
+        "沈著",
+        "破陷",
+        "名聲"
+      ],
+      "action": "read self focus 2 30",
+      "tactic": "field army tempo 7,plan self scheme 10"
+    },
+    "4060": {
+      "name": "司馬望",
+      "source": "司馬望",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        72,
+        58,
+        79,
+        25
+      ],
+      "raw": [
+        "石兵",
+        "人脈"
+      ],
+      "selected": [
+        "石兵",
+        "人脈"
+      ],
+      "signature": "臨川列陣",
+      "labels": [
+        "臨川列陣",
+        "石兵",
+        "人脈"
+      ],
+      "action": "river own push 10 14",
+      "tactic": "fort shield hp 7"
+    },
+    "4061": {
+      "name": "胡遵",
+      "source": "胡遵",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        77,
+        73,
+        52,
+        63
+      ],
+      "raw": [
+        "掃討",
+        "頑健"
+      ],
+      "selected": [
+        "掃討",
+        "頑健"
+      ],
+      "signature": "遼東破圍",
+      "labels": [
+        "遼東破圍",
+        "掃討",
+        "頑健"
+      ],
+      "action": "breach own steel 10 14",
+      "tactic": "siege foot tempo 8"
+    },
+    "4062": {
+      "name": "諸葛誕",
+      "source": "諸葛誕",
+      "tier": 3,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        78,
+        71,
+        73,
+        82
+      ],
+      "raw": [
+        "堅守",
+        "一心",
+        "動員",
+        "動転"
+      ],
+      "selected": [
+        "堅守",
+        "一心",
+        "動員",
+        "動転"
+      ],
+      "signature": "淮南堅壁",
+      "labels": [
+        "淮南堅壁",
+        "堅守",
+        "一心",
+        "動員",
+        "動轉"
+      ],
+      "action": "holdfast fort wall 12 18",
+      "tactic": "fort guard hp 9,fort gunners tempo 8"
+    },
+    "4063": {
+      "name": "秦朗",
+      "source": "秦朗",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        58,
+        70,
+        35,
+        39
+      ],
+      "raw": [
+        "親鮮",
+        "功名",
+        "直情",
+        "強欲"
+      ],
+      "selected": [
+        "親鮮",
+        "功名",
+        "直情",
+        "強欲"
+      ],
+      "signature": null,
+      "labels": [
+        "親鮮",
+        "功名",
+        "直情",
+        "強欲"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4064": {
+      "name": "王凌",
+      "source": "王淩",
+      "tier": 4,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        74,
+        64,
+        71,
+        73
+      ],
+      "raw": [
+        "一心",
+        "血路",
+        "振興",
+        "召募",
+        "粗忽"
+      ],
+      "selected": [
+        "一心",
+        "血路",
+        "振興",
+        "召募",
+        "粗忽"
+      ],
+      "signature": "合淝援防",
+      "labels": [
+        "合淝援防",
+        "一心",
+        "血路",
+        "振興",
+        "召募",
+        "粗忽"
+      ],
+      "action": "invasion own rapid 10 15",
+      "tactic": "fort bow tempo 8"
+    },
+    "4065": {
+      "name": "夏侯儒",
+      "source": "夏侯儒",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        68,
+        53,
+        67,
+        58
+      ],
+      "raw": [
+        "優柔"
+      ],
+      "selected": [
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4066": {
+      "name": "王肅",
+      "source": "王粛",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        35,
+        21,
+        76,
+        74
+      ],
+      "raw": [
+        "諫止",
+        "学者"
+      ],
+      "selected": [
+        "諫止",
+        "学者"
+      ],
+      "signature": null,
+      "labels": [
+        "諫止",
+        "學者"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4067": {
+      "name": "蔡中",
+      "source": "蔡中",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        40,
+        54,
+        2,
+        33
+      ],
+      "raw": [
+        "小心",
+        "短慮"
+      ],
+      "selected": [
+        "小心",
+        "短慮"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "短慮"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4068": {
+      "name": "蔡和",
+      "source": "蔡和",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        39,
+        50,
+        1,
+        35
+      ],
+      "raw": [
+        "小心",
+        "短慮"
+      ],
+      "selected": [
+        "小心",
+        "短慮"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "短慮"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4069": {
+      "name": "張允",
+      "source": "張允",
+      "tier": 5,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        73,
+        68,
+        42,
+        49
+      ],
+      "raw": [
+        "水戦",
+        "小心",
+        "動転"
+      ],
+      "selected": [
+        "水戦",
+        "小心",
+        "動転"
+      ],
+      "signature": "荊襄水師",
+      "labels": [
+        "荊襄水師",
+        "水戰",
+        "小心",
+        "動轉"
+      ],
+      "action": "river own rapid 12 16",
+      "tactic": "river ranged tempo 9"
+    },
+    "4070": {
+      "name": "王威",
+      "source": "王威",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        60,
+        70,
+        62,
+        64
+      ],
+      "raw": [
+        "地利"
+      ],
+      "selected": [
+        "地利"
+      ],
+      "signature": null,
+      "labels": [
+        "地利"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4071": {
+      "name": "王粲",
+      "source": "王粲",
+      "tier": 5,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        6,
+        3,
+        79,
+        57
+      ],
+      "raw": [
+        "詩想",
+        "文化",
+        "学者",
+        "虚弱"
+      ],
+      "selected": [
+        "詩想",
+        "文化",
+        "学者",
+        "虚弱"
+      ],
+      "signature": "登樓賦",
+      "labels": [
+        "登樓賦",
+        "詩想",
+        "文化",
+        "學者",
+        "虛弱"
+      ],
+      "action": "high ally stabilize 1 20",
+      "tactic": "above ranged tempo 6"
+    },
+    "4072": {
+      "name": "夏侯蘭",
+      "source": "夏侯蘭",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        59,
+        68,
+        44,
+        57
+      ],
+      "raw": [
+        "法律"
+      ],
+      "selected": [
+        "法律"
+      ],
+      "signature": null,
+      "labels": [
+        "法律"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4073": {
+      "name": "劉磐",
+      "source": "劉磐",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        68,
+        78,
+        47,
+        53
+      ],
+      "raw": [
+        "操舵",
+        "調練",
+        "粉砕"
+      ],
+      "selected": [
+        "操舵",
+        "調練",
+        "粉砕"
+      ],
+      "signature": "長沙驍兵",
+      "labels": [
+        "長沙驍兵",
+        "操舵",
+        "調練",
+        "粉碎"
+      ],
+      "action": "river own steel 11 14",
+      "tactic": "field foot tempo 7"
+    },
+    "4074": {
+      "name": "崔州平",
+      "source": "崔州平",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        12,
+        6,
+        68,
+        66
+      ],
+      "raw": [
+        "石兵",
+        "寡欲"
+      ],
+      "selected": [
+        "石兵",
+        "寡欲"
+      ],
+      "signature": null,
+      "labels": [
+        "石兵",
+        "寡欲"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4075": {
+      "name": "孟建",
+      "source": "孟建",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        52,
+        31,
+        71,
+        68
+      ],
+      "raw": [
+        "石兵",
+        "能吏"
+      ],
+      "selected": [
+        "石兵",
+        "能吏"
+      ],
+      "signature": null,
+      "labels": [
+        "石兵",
+        "能吏"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4076": {
+      "name": "賈華",
+      "source": "賈華",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        50,
+        65,
+        40,
+        52
+      ],
+      "raw": [
+        "護衛"
+      ],
+      "selected": [
+        "護衛"
+      ],
+      "signature": null,
+      "labels": [
+        "護衛"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4077": {
+      "name": "谷利",
+      "source": "谷利",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        43,
+        68,
+        33,
+        40
+      ],
+      "raw": [
+        "血路"
+      ],
+      "selected": [
+        "血路"
+      ],
+      "signature": null,
+      "labels": [
+        "血路"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4078": {
+      "name": "李恢",
+      "source": "李恢",
+      "tier": 4,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        78,
+        65,
+        78,
+        74
+      ],
+      "raw": [
+        "崩壁",
+        "森戦",
+        "泰然",
+        "調達"
+      ],
+      "selected": [
+        "崩壁",
+        "森戦",
+        "泰然",
+        "調達"
+      ],
+      "signature": "南中綏靖",
+      "labels": [
+        "南中綏靖",
+        "崩壁",
+        "森戰",
+        "泰然",
+        "調達"
+      ],
+      "action": "outnumber own canopy 21 17",
+      "tactic": "few foot tempo 9,field shield hp 7"
+    },
+    "4079": {
+      "name": "張松",
+      "source": "張松",
+      "tier": 4,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        15,
+        6,
+        88,
+        19
+      ],
+      "raw": [
+        "言毒",
+        "策士",
+        "功名",
+        "高慢"
+      ],
+      "selected": [
+        "言毒",
+        "策士",
+        "功名",
+        "高慢"
+      ],
+      "signature": "西蜀圖籍",
+      "labels": [
+        "西蜀圖籍",
+        "言毒",
+        "策士",
+        "功名",
+        "高慢"
+      ],
+      "action": "breach self warn 5 24",
+      "tactic": "siege ranged tempo 7"
+    },
+    "4080": {
+      "name": "鄧方",
+      "source": "鄧方",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        71,
+        68,
+        59,
+        55
+      ],
+      "raw": [
+        "召募",
+        "親蛮"
+      ],
+      "selected": [
+        "召募",
+        "親蛮"
+      ],
+      "signature": "南疆戍守",
+      "labels": [
+        "南疆戍守",
+        "召募",
+        "親蠻"
+      ],
+      "action": "overrun base wall 7 12",
+      "tactic": "fort guard hp 6"
+    },
+    "4081": {
+      "name": "輔匡",
+      "source": "輔匡",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        68,
+        71,
+        41,
+        64
+      ],
+      "raw": [
+        "調練",
+        "慰撫"
+      ],
+      "selected": [
+        "調練",
+        "慰撫"
+      ],
+      "signature": null,
+      "labels": [
+        "調練",
+        "慰撫"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4082": {
+      "name": "鄭度",
+      "source": "鄭度",
+      "tier": 5,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        24,
+        28,
+        74,
+        21
+      ],
+      "raw": [
+        "封殺"
+      ],
+      "selected": [
+        "封殺"
+      ],
+      "signature": "堅壁清野",
+      "labels": [
+        "堅壁清野",
+        "封殺"
+      ],
+      "action": "invasion enemy delay 1",
+      "tactic": "fort guard hp 5"
+    },
+    "4083": {
+      "name": "王連",
+      "source": "王連",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 49,
+      "stats": [
+        17,
+        9,
+        69,
+        66
+      ],
+      "raw": [
+        "節約",
+        "調達",
+        "振興",
+        "眼力"
+      ],
+      "selected": [
+        "節約",
+        "調達",
+        "振興",
+        "眼力"
+      ],
+      "signature": null,
+      "labels": [
+        "節約",
+        "調達",
+        "振興",
+        "眼力"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4084": {
+      "name": "張裔",
+      "source": "張裔",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        66,
+        43,
+        67,
+        68
+      ],
+      "raw": [
+        "発明",
+        "農政",
+        "能吏"
+      ],
+      "selected": [
+        "発明",
+        "農政",
+        "能吏"
+      ],
+      "signature": null,
+      "labels": [
+        "發明",
+        "農政",
+        "能吏"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4085": {
+      "name": "秦宓",
+      "source": "秦宓",
+      "tier": 5,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        14,
+        7,
+        70,
+        76
+      ],
+      "raw": [
+        "諫止",
+        "調達",
+        "学者"
+      ],
+      "selected": [
+        "諫止",
+        "調達",
+        "学者"
+      ],
+      "signature": "天論折辯",
+      "labels": [
+        "天論折辯",
+        "諫止",
+        "調達",
+        "學者"
+      ],
+      "action": "wits enemy delay 1",
+      "tactic": "smart self focus 1"
+    },
+    "4086": {
+      "name": "鮮于丹",
+      "source": "鮮于丹",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        65,
+        67,
+        42,
+        43
+      ],
+      "raw": [
+        "調練"
+      ],
+      "selected": [
+        "調練"
+      ],
+      "signature": null,
+      "labels": [
+        "調練"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4087": {
+      "name": "孫奐",
+      "source": "孫奐",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        70,
+        63,
+        55,
+        62
+      ],
+      "raw": [
+        "動員",
+        "調達"
+      ],
+      "selected": [
+        "動員",
+        "調達"
+      ],
+      "signature": null,
+      "labels": [
+        "動員",
+        "調達"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4088": {
+      "name": "趙累",
+      "source": "趙累",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        67,
+        43,
+        68,
+        71
+      ],
+      "raw": [
+        "節約",
+        "調達",
+        "消火"
+      ],
+      "selected": [
+        "節約",
+        "調達",
+        "消火"
+      ],
+      "signature": "督糧隨軍",
+      "labels": [
+        "督糧隨軍",
+        "節約",
+        "調達",
+        "消火"
+      ],
+      "action": "rest chief supply 11 16",
+      "tactic": "field shield hp 5"
+    },
+    "4089": {
+      "name": "習珍",
+      "source": "習珍",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        64,
+        68,
+        51,
+        58
+      ],
+      "raw": [
+        "一心"
+      ],
+      "selected": [
+        "一心"
+      ],
+      "signature": null,
+      "labels": [
+        "一心"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4090": {
+      "name": "潘濬",
+      "source": "潘濬",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        61,
+        18,
+        67,
+        21
+      ],
+      "raw": [
+        "諫止",
+        "振興",
+        "法律",
+        "小心"
+      ],
+      "selected": [
+        "諫止",
+        "振興",
+        "法律",
+        "小心"
+      ],
+      "signature": "武陵治軍",
+      "labels": [
+        "武陵治軍",
+        "諫止",
+        "振興",
+        "法律",
+        "小心"
+      ],
+      "action": "invasion camp deny 1 15",
+      "tactic": "fort guard tempo 7"
+    },
+    "4091": {
+      "name": "廖立",
+      "source": "廖立",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        22,
+        15,
+        69,
+        25
+      ],
+      "raw": [
+        "小心",
+        "高慢"
+      ],
+      "selected": [
+        "小心",
+        "高慢"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "高慢"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4092": {
+      "name": "張著",
+      "source": "張著",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        51,
+        58,
+        35,
+        36
+      ],
+      "raw": [
+        "動転"
+      ],
+      "selected": [
+        "動転"
+      ],
+      "signature": null,
+      "labels": [
+        "動轉"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4093": {
+      "name": "溫恢",
+      "source": "温恢",
+      "tier": 5,
+      "skill": "齊射",
+      "look": 49,
+      "stats": [
+        62,
+        36,
+        73,
+        73
+      ],
+      "raw": [
+        "振興",
+        "能吏",
+        "富豪"
+      ],
+      "selected": [
+        "振興",
+        "能吏",
+        "富豪"
+      ],
+      "signature": "預警江淮",
+      "labels": [
+        "預警江淮",
+        "振興",
+        "能吏",
+        "富豪"
+      ],
+      "action": "invasion camp rally 1 14",
+      "tactic": "fort guard hp 7"
+    },
+    "4094": {
+      "name": "胡質",
+      "source": "胡質",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        73,
+        46,
+        74,
+        72
+      ],
+      "raw": [
+        "名声",
+        "農政",
+        "能吏",
+        "寡欲"
+      ],
+      "selected": [
+        "名声",
+        "農政",
+        "能吏",
+        "寡欲"
+      ],
+      "signature": null,
+      "labels": [
+        "名聲",
+        "農政",
+        "能吏",
+        "寡欲"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4095": {
+      "name": "梁習",
+      "source": "梁習",
+      "tier": 4,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        71,
+        40,
+        73,
+        80
+      ],
+      "raw": [
+        "屯田",
+        "振興",
+        "眼力",
+        "親鮮",
+        "寡欲"
+      ],
+      "selected": [
+        "屯田",
+        "振興",
+        "眼力",
+        "親鮮",
+        "寡欲"
+      ],
+      "signature": "并州屯田",
+      "labels": [
+        "并州屯田",
+        "屯田",
+        "振興",
+        "眼力",
+        "親鮮",
+        "寡欲"
+      ],
+      "action": "rest camp escortcare 6 18",
+      "tactic": "fort guard hp 7"
+    },
+    "4096": {
+      "name": "張既",
+      "source": "張既",
+      "tier": 4,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        74,
+        35,
+        75,
+        85
+      ],
+      "raw": [
+        "調達",
+        "教化",
+        "改修",
+        "親羌"
+      ],
+      "selected": [
+        "調達",
+        "教化",
+        "改修",
+        "親羌"
+      ],
+      "signature": "雍涼安撫",
+      "labels": [
+        "雍涼安撫",
+        "調達",
+        "教化",
+        "改修",
+        "親羌"
+      ],
+      "action": "resolve peers stabilize 1 16",
+      "tactic": "field riders hp 7"
+    },
+    "4097": {
+      "name": "韓德",
+      "source": "韓徳",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        62,
+        77,
+        24,
+        52
+      ],
+      "raw": [
+        "動員",
+        "親羌",
+        "功名"
+      ],
+      "selected": [
+        "動員",
+        "親羌",
+        "功名"
+      ],
+      "signature": "西涼開路",
+      "labels": [
+        "西涼開路",
+        "動員",
+        "親羌",
+        "功名"
+      ],
+      "action": "open own rush 8 12",
+      "tactic": "field vanguard attack 5"
+    },
+    "4098": {
+      "name": "蘇則",
+      "source": "蘇則",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        73,
+        52,
+        71,
+        66
+      ],
+      "raw": [
+        "振興",
+        "教化",
+        "親羌"
+      ],
+      "selected": [
+        "振興",
+        "教化",
+        "親羌"
+      ],
+      "signature": null,
+      "labels": [
+        "振興",
+        "教化",
+        "親羌"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4099": {
+      "name": "龐德",
+      "source": "龐徳",
+      "tier": 3,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        81,
+        94,
+        71,
+        70
+      ],
+      "raw": [
+        "遠矢",
+        "豪傑",
+        "胆力",
+        "不屈"
+      ],
+      "selected": [
+        "遠矢",
+        "豪傑",
+        "胆力",
+        "不屈"
+      ],
+      "signature": "抬棺死戰",
+      "labels": [
+        "抬棺死戰",
+        "遠矢",
+        "豪傑",
+        "膽力",
+        "不屈"
+      ],
+      "action": "crisis self fervor 24 18",
+      "tactic": "duel self evade 13,hurt foot tempo 10"
+    },
+    "4100": {
+      "name": "李異",
+      "source": "李異",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        59,
+        77,
+        20,
+        21
+      ],
+      "raw": [
+        "森戦",
+        "猪突"
+      ],
+      "selected": [
+        "森戦",
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "森戰",
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4101": {
+      "name": "謝旌",
+      "source": "謝旌",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        65,
+        76,
+        34,
+        43
+      ],
+      "raw": [
+        "森戦",
+        "功名"
+      ],
+      "selected": [
+        "森戦",
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "森戰",
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4102": {
+      "name": "譚雄",
+      "source": "譚雄",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        58,
+        73,
+        14,
+        36
+      ],
+      "raw": [
+        "功名"
+      ],
+      "selected": [
+        "功名"
+      ],
+      "signature": null,
+      "labels": [
+        "功名"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4103": {
+      "name": "馮習",
+      "source": "馮習",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        72,
+        68,
+        40,
+        64
+      ],
+      "raw": [
+        "粗忽"
+      ],
+      "selected": [
+        "粗忽"
+      ],
+      "signature": "夷陵前督",
+      "labels": [
+        "夷陵前督",
+        "粗忽"
+      ],
+      "action": "escort own march 10 15",
+      "tactic": "early foot tempo 8"
+    },
+    "4104": {
+      "name": "張南",
+      "source": "張南",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        70,
+        68,
+        37,
+        56
+      ],
+      "raw": [
+        "消沈"
+      ],
+      "selected": [
+        "消沈"
+      ],
+      "signature": "死戰不退",
+      "labels": [
+        "死戰不退",
+        "消沉"
+      ],
+      "action": "crisis self brace 12 12",
+      "tactic": "hurt foot attack 6"
+    },
+    "4105": {
+      "name": "宗預",
+      "source": "宗預",
+      "tier": 5,
+      "skill": "齊射",
+      "look": 49,
+      "stats": [
+        56,
+        32,
+        65,
+        70
+      ],
+      "raw": [
+        "調達",
+        "振興",
+        "論客"
+      ],
+      "selected": [
+        "調達",
+        "振興",
+        "論客"
+      ],
+      "signature": "吳蜀通使",
+      "labels": [
+        "吳蜀通使",
+        "調達",
+        "振興",
+        "論客"
+      ],
+      "action": "rejoin partner deny 1 15",
+      "tactic": "ally friends ward 8"
+    },
+    "4106": {
+      "name": "費耀",
+      "source": "費耀",
+      "tier": 5,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        70,
+        65,
+        73,
+        67
+      ],
+      "raw": [
+        "不屈"
+      ],
+      "selected": [
+        "不屈"
+      ],
+      "signature": "祁山應援",
+      "labels": [
+        "祁山應援",
+        "不屈"
+      ],
+      "action": "rejoin own bash 8 14",
+      "tactic": "above shield hp 6"
+    },
+    "4107": {
+      "name": "王基",
+      "source": "王基",
+      "tier": 4,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        79,
+        75,
+        76,
+        75
+      ],
+      "raw": [
+        "崩壁",
+        "泰然",
+        "振興",
+        "農政",
+        "学者"
+      ],
+      "selected": [
+        "崩壁",
+        "泰然",
+        "振興",
+        "農政",
+        "学者"
+      ],
+      "signature": "淮南疾進",
+      "labels": [
+        "淮南疾進",
+        "崩壁",
+        "泰然",
+        "振興",
+        "農政",
+        "學者"
+      ],
+      "action": "breach own rush 11 14",
+      "tactic": "siege vanguard attack 8"
+    },
+    "4108": {
+      "name": "朱據",
+      "source": "朱拠",
+      "tier": 4,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        75,
+        57,
+        72,
+        71
+      ],
+      "raw": [
+        "操舵",
+        "寡欲",
+        "輿望"
+      ],
+      "selected": [
+        "操舵",
+        "寡欲",
+        "輿望"
+      ],
+      "signature": "文武並用",
+      "labels": [
+        "文武並用",
+        "操舵",
+        "寡欲",
+        "輿望"
+      ],
+      "action": "mixed own march 11 16",
+      "tactic": "field horse tempo 7"
+    },
+    "4109": {
+      "name": "胡綜",
+      "source": "胡綜",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        69,
+        53,
+        77,
+        64
+      ],
+      "raw": [
+        "能吏",
+        "召募",
+        "酒乱"
+      ],
+      "selected": [
+        "能吏",
+        "召募",
+        "酒乱"
+      ],
+      "signature": null,
+      "labels": [
+        "能吏",
+        "召募",
+        "酒亂"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4110": {
+      "name": "尤突",
+      "source": "尤突",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        62,
+        68,
+        39,
+        33
+      ],
+      "raw": [
+        "山越",
+        "猪突"
+      ],
+      "selected": [
+        "山越",
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "山越",
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4111": {
+      "name": "陳就",
+      "source": "陳就",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        58,
+        65,
+        32,
+        35
+      ],
+      "raw": [
+        "水戦",
+        "猪突"
+      ],
+      "selected": [
+        "水戦",
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "水戰",
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4112": {
+      "name": "張特",
+      "source": "張特",
+      "tier": 4,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        71,
+        53,
+        74,
+        69
+      ],
+      "raw": [
+        "封殺",
+        "改修"
+      ],
+      "selected": [
+        "封殺",
+        "改修"
+      ],
+      "signature": "緩兵修城",
+      "labels": [
+        "緩兵修城",
+        "封殺",
+        "改修"
+      ],
+      "action": "holdfast base wall 12 18",
+      "tactic": "fort guard hp 8"
+    },
+    "4113": {
+      "name": "朱異",
+      "source": "朱異",
+      "tier": 5,
+      "skill": "齊射",
+      "look": 44,
+      "stats": [
+        70,
+        68,
+        61,
+        55
+      ],
+      "raw": [
+        "水戦",
+        "動員"
+      ],
+      "selected": [
+        "水戦",
+        "動員"
+      ],
+      "signature": "水寨穿插",
+      "labels": [
+        "水寨穿插",
+        "水戰",
+        "動員"
+      ],
+      "action": "river own spear 10 15",
+      "tactic": "river vanguard attack 8"
+    },
+    "4114": {
+      "name": "吾粲",
+      "source": "吾粲",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        68,
+        41,
+        78,
+        67
+      ],
+      "raw": [
+        "扇動",
+        "召募",
+        "親越"
+      ],
+      "selected": [
+        "扇動",
+        "召募",
+        "親越"
+      ],
+      "signature": null,
+      "labels": [
+        "扇動",
+        "召募",
+        "親越"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4115": {
+      "name": "陳表",
+      "source": "陳表",
+      "tier": 5,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        64,
+        42,
+        73,
+        69
+      ],
+      "raw": [
+        "督励",
+        "召募",
+        "寡欲"
+      ],
+      "selected": [
+        "督励",
+        "召募",
+        "寡欲"
+      ],
+      "signature": "以身先士",
+      "labels": [
+        "以身先士",
+        "督勵",
+        "召募",
+        "寡欲"
+      ],
+      "action": "rookie own train 6 12",
+      "tactic": "early foot hp 5"
+    },
+    "4116": {
+      "name": "胡濟",
+      "source": "胡済",
+      "tier": 0,
+      "skill": "落石",
+      "look": 73,
+      "stats": [
+        58,
+        40,
+        68,
+        66
+      ],
+      "raw": [
+        "諫止",
+        "優柔"
+      ],
+      "selected": [
+        "諫止",
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "諫止",
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4117": {
+      "name": "句扶",
+      "source": "句扶",
+      "tier": 4,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        74,
+        72,
+        67,
+        60
+      ],
+      "raw": [
+        "山戦",
+        "召募"
+      ],
+      "selected": [
+        "山戦",
+        "召募"
+      ],
+      "signature": "漢中勁卒",
+      "labels": [
+        "漢中勁卒",
+        "山戰",
+        "召募"
+      ],
+      "action": "high own push 10 15",
+      "tactic": "above foot tempo 8"
+    },
+    "4118": {
+      "name": "董允",
+      "source": "董允",
+      "tier": 4,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        47,
+        28,
+        78,
+        73
+      ],
+      "raw": [
+        "諫止",
+        "振興",
+        "教化",
+        "工面"
+      ],
+      "selected": [
+        "諫止",
+        "振興",
+        "教化",
+        "工面"
+      ],
+      "signature": "正色匡主",
+      "labels": [
+        "正色匡主",
+        "諫止",
+        "振興",
+        "教化",
+        "工面"
+      ],
+      "action": "relief chief cleanse 1 18",
+      "tactic": "fort friends ward 12"
+    },
+    "4119": {
+      "name": "李福",
+      "source": "李福",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 49,
+      "stats": [
+        64,
+        41,
+        62,
+        65
+      ],
+      "raw": [
+        "調達",
+        "能吏"
+      ],
+      "selected": [
+        "調達",
+        "能吏"
+      ],
+      "signature": null,
+      "labels": [
+        "調達",
+        "能吏"
+      ],
+      "action": null,
+      "tactic": null
+    },
+    "4120": {
+      "name": "彭脫",
+      "source": "彭脫",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        62,
+        69,
+        36,
+        54
+      ],
+      "raw": [
+        "賊徒",
+        "召募"
+      ],
+      "selected": [
+        "賊徒",
+        "召募"
+      ],
+      "signature": null,
+      "labels": [
+        "賊徒",
+        "召募"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4121": {
+      "name": "卜己",
+      "source": "卜己",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 73,
+      "stats": [
+        57,
+        61,
+        42,
+        50
+      ],
+      "raw": [
+        "扇動",
+        "賊徒"
+      ],
+      "selected": [
+        "扇動",
+        "賊徒"
+      ],
+      "signature": null,
+      "labels": [
+        "扇動",
+        "賊徒"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4122": {
+      "name": "孫夏",
+      "source": "孫夏",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        53,
+        63,
+        31,
+        48
+      ],
+      "raw": [
+        "頑健",
+        "短慮"
+      ],
+      "selected": [
+        "頑健",
+        "短慮"
+      ],
+      "signature": null,
+      "labels": [
+        "頑健",
+        "短慮"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4123": {
+      "name": "董越",
+      "source": "董越",
+      "tier": 0,
+      "skill": "神速",
+      "look": 44,
+      "stats": [
+        65,
+        71,
+        38,
+        41
+      ],
+      "raw": [
+        "長驅",
+        "慎重"
+      ],
+      "selected": [
+        "長驅",
+        "慎重"
+      ],
+      "signature": null,
+      "labels": [
+        "長驅",
+        "慎重"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4124": {
+      "name": "韓馥",
+      "source": "韓馥",
+      "tier": 0,
+      "skill": "落石",
+      "look": 49,
+      "stats": [
+        18,
+        3,
+        27,
+        59
+      ],
+      "raw": [
+        "小心",
+        "優柔"
+      ],
+      "selected": [
+        "小心",
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4125": {
+      "name": "李鄒",
+      "source": "李鄒",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        52,
+        60,
+        41,
+        44
+      ],
+      "raw": [
+        "規律"
+      ],
+      "selected": [
+        "規律"
+      ],
+      "signature": null,
+      "labels": [
+        "規律"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4126": {
+      "name": "許劭",
+      "source": "許劭",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 65,
+      "stats": [
+        25,
+        14,
+        77,
+        80
+      ],
+      "raw": [
+        "眼力",
+        "名聲"
+      ],
+      "selected": [
+        "眼力",
+        "名聲"
+      ],
+      "signature": null,
+      "labels": [
+        "眼力",
+        "名聲"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4127": {
+      "name": "趙叡",
+      "source": "趙叡",
+      "tier": 0,
+      "skill": "神速",
+      "look": 73,
+      "stats": [
+        55,
+        60,
+        38,
+        40
+      ],
+      "raw": [
+        "運搬",
+        "動転"
+      ],
+      "selected": [
+        "運搬",
+        "動転"
+      ],
+      "signature": null,
+      "labels": [
+        "運搬",
+        "動轉"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4128": {
+      "name": "蔣奇",
+      "source": "蔣奇",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 44,
+      "stats": [
+        66,
+        68,
+        47,
+        51
+      ],
+      "raw": [
+        "調練",
+        "慎重"
+      ],
+      "selected": [
+        "調練",
+        "慎重"
+      ],
+      "signature": null,
+      "labels": [
+        "調練",
+        "慎重"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4129": {
+      "name": "馮楷",
+      "source": "馮楷",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        65,
+        67,
+        42,
+        43
+      ],
+      "raw": [
+        "調練"
+      ],
+      "selected": [
+        "調練"
+      ],
+      "signature": null,
+      "labels": [
+        "調練"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4150": {
+      "name": "是儀",
+      "source": "是儀",
+      "tier": 0,
+      "skill": "火計",
+      "look": 65,
+      "stats": [
+        27,
+        11,
+        81,
+        74
+      ],
+      "raw": [
+        "法律",
+        "能吏",
+        "寡欲",
+        "優柔"
+      ],
+      "selected": [
+        "法律",
+        "能吏",
+        "寡欲",
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "法律",
+        "能吏",
+        "寡欲",
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4151": {
+      "name": "劉邵",
+      "source": "劉邵",
+      "tier": 0,
+      "skill": "神速",
+      "look": 73,
+      "stats": [
+        59,
+        58,
+        65,
+        56
+      ],
+      "raw": [
+        "水戰",
+        "智囊"
+      ],
+      "selected": [
+        "水戰",
+        "智囊"
+      ],
+      "signature": null,
+      "labels": [
+        "水戰",
+        "智囊"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4152": {
+      "name": "張穎",
+      "source": "張穎",
+      "tier": 0,
+      "skill": "落石",
+      "look": 44,
+      "stats": [
+        67,
+        60,
+        68,
+        54
+      ],
+      "raw": [
+        "堅守",
+        "規律"
+      ],
+      "selected": [
+        "堅守",
+        "規律"
+      ],
+      "signature": null,
+      "labels": [
+        "堅守",
+        "規律"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4153": {
+      "name": "孫泰",
+      "source": "孫泰",
+      "tier": 0,
+      "skill": "神速",
+      "look": 80,
+      "stats": [
+        61,
+        68,
+        48,
+        60
+      ],
+      "raw": [
+        "操舵",
+        "果敢"
+      ],
+      "selected": [
+        "操舵",
+        "果敢"
+      ],
+      "signature": null,
+      "labels": [
+        "操舵",
+        "果敢"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4154": {
+      "name": "周當",
+      "source": "周當",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        69,
+        70,
+        54,
+        56
+      ],
+      "raw": [
+        "果敢",
+        "調練"
+      ],
+      "selected": [
+        "果敢",
+        "調練"
+      ],
+      "signature": null,
+      "labels": [
+        "果敢",
+        "調練"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4156": {
+      "name": "楊洪",
+      "source": "楊洪",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 49,
+      "stats": [
+        45,
+        37,
+        68,
+        68
+      ],
+      "raw": [
+        "能吏",
+        "眼力"
+      ],
+      "selected": [
+        "能吏",
+        "眼力"
+      ],
+      "signature": null,
+      "labels": [
+        "能吏",
+        "眼力"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4157": {
+      "name": "胡修",
+      "source": "胡修",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 80,
+      "stats": [
+        52,
+        57,
+        39,
+        41
+      ],
+      "raw": [
+        "小心",
+        "動轉"
+      ],
+      "selected": [
+        "小心",
+        "動轉"
+      ],
+      "signature": null,
+      "labels": [
+        "小心",
+        "動轉"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4158": {
+      "name": "傅方",
+      "source": "傅方",
+      "tier": 0,
+      "skill": "神速",
+      "look": 73,
+      "stats": [
+        55,
+        58,
+        44,
+        44
+      ],
+      "raw": [
+        "慎重",
+        "優柔"
+      ],
+      "selected": [
+        "慎重",
+        "優柔"
+      ],
+      "signature": null,
+      "labels": [
+        "慎重",
+        "優柔"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4160": {
+      "name": "鮮于輔",
+      "source": "鮮于輔",
+      "tier": 0,
+      "skill": "神速",
+      "look": 73,
+      "stats": [
+        74,
+        69,
+        65,
+        72
+      ],
+      "raw": [
+        "召募",
+        "親烏",
+        "親鮮"
+      ],
+      "selected": [
+        "召募",
+        "親烏",
+        "親鮮"
+      ],
+      "signature": null,
+      "labels": [
+        "召募",
+        "親烏",
+        "親鮮"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4161": {
+      "name": "何茂",
+      "source": "何茂",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 49,
+      "stats": [
+        61,
+        65,
+        48,
+        52
+      ],
+      "raw": [
+        "果敢"
+      ],
+      "selected": [
+        "果敢"
+      ],
+      "signature": null,
+      "labels": [
+        "果敢"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4162": {
+      "name": "王摩",
+      "source": "王摩",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 80,
+      "stats": [
+        58,
+        63,
+        52,
+        55
+      ],
+      "raw": [
+        "規律"
+      ],
+      "selected": [
+        "規律"
+      ],
+      "signature": null,
+      "labels": [
+        "規律"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "mod estimate"
+    },
+    "4163": {
+      "name": "龔都",
+      "source": "龔都",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 83,
+      "stats": [
+        57,
+        70,
+        23,
+        37
+      ],
+      "raw": [
+        "運搬",
+        "賊徒"
+      ],
+      "selected": [
+        "運搬",
+        "賊徒"
+      ],
+      "signature": null,
+      "labels": [
+        "運搬",
+        "賊徒"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4164": {
+      "name": "史渙",
+      "source": "史渙",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 44,
+      "stats": [
+        72,
+        71,
+        56,
+        50
+      ],
+      "raw": [
+        "猪突"
+      ],
+      "selected": [
+        "猪突"
+      ],
+      "signature": null,
+      "labels": [
+        "莽撞"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4165": {
+      "name": "眭元進",
+      "source": "眭元進",
+      "tier": 0,
+      "skill": "強襲",
+      "look": 73,
+      "stats": [
+        53,
+        67,
+        45,
+        47
+      ],
+      "raw": [
+        "運搬",
+        "動転"
+      ],
+      "selected": [
+        "運搬",
+        "動転"
+      ],
+      "signature": null,
+      "labels": [
+        "運搬",
+        "動轉"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    },
+    "4166": {
+      "name": "韓莒子",
+      "source": "韓莒子",
+      "tier": 0,
+      "skill": "齊射",
+      "look": 80,
+      "stats": [
+        51,
+        59,
+        50,
+        52
+      ],
+      "raw": [
+        "動転"
+      ],
+      "selected": [
+        "動転"
+      ],
+      "signature": null,
+      "labels": [
+        "動轉"
+      ],
+      "action": null,
+      "tactic": null,
+      "campaign": true,
+      "ratings_source": "SAN14"
+    }
+  },
+  "shared": {
+    "學者": "sustain self pursuit 9 20",
+    "山越": "river own march 7 12",
+    "強欲": "rout self weariness 2 18",
+    "惰弱": "outnumber self hesitation 10 16",
+    "振興": "holdfast base canopy 12 16",
+    "浪費": "recovery self strain 10 14",
+    "消沉": "loss self hesitant 2 12",
+    "直情": "duel self leak 1 14",
+    "破陷": "open self screen 1 18",
+    "虛弱": "hurt self strain 9 14",
+    "親烏": "high own wheel 8 14",
+    "親羌": "high own lance 8 13",
+    "親蠻": "high own bash 8 15",
+    "親鮮": "open horse swift 3 18",
+    "解毒": "counter self cleanse 1 15",
+    "輿望": "invasion camp shout 1 15",
+    "農政": "hold camp supply 10 16"
+  },
+  "maps": {
+    "200": [
+      4001,
+      4005,
+      4002,
+      4003,
+      4004,
+      4006,
+      4007,
+      4008,
+      4009,
+      4120,
+      4121,
+      4122
+    ],
+    "201": [
+      4015,
+      4014,
+      4018,
+      4012,
+      4005,
+      4010,
+      4011,
+      4017,
+      4024,
+      4013,
+      4016,
+      4019,
+      4020,
+      4021,
+      4022,
+      4023
+    ],
+    "202": [
+      4015,
+      4014,
+      4005,
+      4012,
+      4017,
+      4010,
+      4011,
+      4024,
+      4025,
+      4022,
+      4023,
+      4016,
+      4013,
+      4124
+    ],
+    "203": [
+      4026,
+      4031,
+      4017,
+      4029,
+      4024,
+      4027,
+      4028,
+      4030,
+      4032,
+      4125
+    ],
+    "204": [
+      4031,
+      4017,
+      4024,
+      4033,
+      4034,
+      4035,
+      4036,
+      4032,
+      4125
+    ],
+    "205": [
+      4026,
+      4031,
+      4017,
+      4024,
+      4032,
+      4037,
+      4028,
+      4027,
+      4125
+    ],
+    "206": [
+      4039,
+      4041,
+      4040,
+      4034,
+      4033,
+      4035,
+      4036,
+      4038,
+      4042,
+      4043,
+      4126
+    ],
+    "207": [
+      4026,
+      4029,
+      4028,
+      4027,
+      4044,
+      4030,
+      4007,
+      4045,
+      4033,
+      4034
+    ],
+    "208": [
+      4018,
+      4049,
+      4029,
+      4127,
+      4128,
+      4160,
+      4161,
+      4162,
+      4163,
+      4164,
+      4165,
+      4166
+    ],
+    "209": [
+      4026,
+      4018,
+      4046,
+      4031,
+      4024,
+      4029,
+      4025,
+      4055
+    ],
+    "210": [
+      4056,
+      4039,
+      4026,
+      4046,
+      4029,
+      4057,
+      4033,
+      4035
+    ],
+    "211": [
+      4026,
+      4046,
+      4031,
+      4024,
+      4029,
+      4057,
+      4025,
+      4058
+    ],
+    "212": [
+      4059,
+      4062,
+      4064,
+      4046,
+      4060,
+      4061,
+      4063,
+      4065,
+      4066
+    ],
+    "213": [
+      4026,
+      4047,
+      4069,
+      4073,
+      4071,
+      4067,
+      4068,
+      4070,
+      4072,
+      4074,
+      4075,
+      4129
+    ],
+    "214": [
+      4026,
+      4073,
+      4047,
+      4069,
+      4071,
+      4072,
+      4074,
+      4075,
+      4067,
+      4068,
+      4070,
+      4129
+    ],
+    "215": [
+      4056,
+      4026,
+      4039,
+      4069,
+      4071,
+      4040,
+      4067,
+      4068,
+      4076,
+      4077,
+      4129
+    ],
+    "216": [
+      4056,
+      4039,
+      4026,
+      4069,
+      4040,
+      4071,
+      4076,
+      4077,
+      4067,
+      4068,
+      4129
+    ],
+    "217": [
+      4026,
+      4069,
+      4071,
+      4024,
+      4025,
+      4055,
+      4058,
+      4067,
+      4068,
+      4129
+    ],
+    "218": [
+      4078,
+      4079,
+      4080,
+      4082,
+      4085,
+      4042,
+      4081,
+      4083,
+      4084
+    ],
+    "219": [
+      4056,
+      4090,
+      4040,
+      4088,
+      4087,
+      4086,
+      4076,
+      4089,
+      4091
+    ],
+    "220": [
+      4056,
+      4073,
+      4040,
+      4088,
+      4077,
+      4033,
+      4076,
+      4089,
+      4091
+    ],
+    "221": [
+      4031,
+      4090,
+      4088,
+      4024,
+      4025,
+      4055,
+      4092,
+      4089,
+      4091
+    ],
+    "222": [
+      4056,
+      4064,
+      4095,
+      4093,
+      4040,
+      4094,
+      4048,
+      4087,
+      4077,
+      4076
+    ],
+    "223": [
+      4056,
+      4064,
+      4095,
+      4093,
+      4040,
+      4087,
+      4094,
+      4048,
+      4077,
+      4076
+    ],
+    "224": [
+      4056,
+      4064,
+      4093,
+      4040,
+      4094,
+      4048,
+      4033,
+      4035,
+      4038
+    ],
+    "225": [
+      4056,
+      4024,
+      4025,
+      4055,
+      4058,
+      4033,
+      4038,
+      4034,
+      4035
+    ],
+    "226": [
+      4078,
+      4096,
+      4047,
+      4097,
+      4080,
+      4048,
+      4098,
+      4092,
+      4081,
+      4156
+    ],
+    "227": [
+      4078,
+      4096,
+      4047,
+      4080,
+      4097,
+      4048,
+      4092,
+      4081,
+      4098,
+      4156
+    ],
+    "228": [
+      4018,
+      4031,
+      4017,
+      4024,
+      4025,
+      4020,
+      4019,
+      4008,
+      4123
+    ],
+    "229": [
+      4099,
+      4064,
+      4047,
+      4090,
+      4088,
+      4094,
+      4089,
+      4092,
+      4091,
+      4157,
+      4158
+    ],
+    "230": [
+      4056,
+      4090,
+      4088,
+      4087,
+      4076,
+      4086,
+      4089,
+      4091,
+      4150,
+      4157,
+      4158
+    ],
+    "231": [
+      4099,
+      4064,
+      4090,
+      4047,
+      4088,
+      4094,
+      4089,
+      4092,
+      4091,
+      4157,
+      4158
+    ],
+    "232": [
+      4099,
+      4064,
+      4031,
+      4047,
+      4024,
+      4094,
+      4025,
+      4055
+    ],
+    "233": [
+      4103,
+      4040,
+      4104,
+      4105,
+      4086,
+      4100,
+      4101,
+      4102,
+      4081
+    ],
+    "234": [
+      4103,
+      4104,
+      4105,
+      4040,
+      4081,
+      4086,
+      4100,
+      4101,
+      4102
+    ],
+    "235": [
+      4078,
+      4061,
+      4106,
+      4097,
+      4065,
+      4063,
+      4092,
+      4084,
+      4081,
+      4156
+    ],
+    "236": [
+      4078,
+      4096,
+      4047,
+      4080,
+      4048,
+      4092,
+      4081,
+      4098,
+      4156
+    ],
+    "237": [
+      4031,
+      4082,
+      4085,
+      4024,
+      4025,
+      4058,
+      4083,
+      4084
+    ],
+    "238": [
+      4062,
+      4064,
+      4107,
+      4108,
+      4094,
+      4087,
+      4109,
+      4086,
+      4150,
+      4151
+    ],
+    "239": [
+      4062,
+      4108,
+      4064,
+      4107,
+      4087,
+      4094,
+      4109,
+      4086,
+      4150,
+      4151
+    ],
+    "240": [
+      4031,
+      4041,
+      4024,
+      4025,
+      4058,
+      4042,
+      4043,
+      4110,
+      4111,
+      4126,
+      4150
+    ],
+    "241": [
+      4112,
+      4064,
+      4108,
+      4113,
+      4115,
+      4094,
+      4065,
+      4109,
+      4114,
+      4152,
+      4153
+    ],
+    "242": [
+      4108,
+      4112,
+      4064,
+      4113,
+      4115,
+      4094,
+      4109,
+      4114,
+      4065,
+      4153,
+      4152
+    ],
+    "243": [
+      4000,
+      4059,
+      4117,
+      4118,
+      4061,
+      4105,
+      4063,
+      4065,
+      4116,
+      4119,
+      4154
+    ],
+    "244": [
+      4000,
+      4059,
+      4117,
+      4118,
+      4061,
+      4105,
+      4116,
+      4119,
+      4063,
+      4065,
+      4154
+    ]
+  },
+  "first_army": {
+    "200": [
+      4001,
+      4002,
+      4003,
+      4004,
+      4005
+    ],
+    "201": [
+      4010,
+      4011,
+      4012,
+      4013,
+      4005,
+      4014,
+      4015,
+      4016,
+      4017
+    ],
+    "202": [
+      4024,
+      4025,
+      4022,
+      4023
+    ],
+    "203": [
+      4026,
+      4027,
+      4028,
+      4029,
+      4030
+    ],
+    "204": [
+      4033,
+      4034,
+      4035,
+      4036
+    ],
+    "205": [
+      4024,
+      4031,
+      4017,
+      4032,
+      4125
+    ],
+    "206": [
+      4034,
+      4033,
+      4035,
+      4036,
+      4038,
+      4039,
+      4040
+    ],
+    "207": [
+      4028,
+      4027,
+      4044,
+      4026,
+      4030,
+      4029
+    ],
+    "208": [
+      4018,
+      4029,
+      4160,
+      4164
+    ],
+    "209": [
+      4024,
+      4025,
+      4031,
+      4055
+    ],
+    "210": [
+      4033,
+      4056,
+      4039,
+      4035
+    ],
+    "211": [
+      4024,
+      4025,
+      4031,
+      4058
+    ],
+    "212": [
+      4059,
+      4060,
+      4061,
+      4062,
+      4063
+    ],
+    "213": [
+      4026,
+      4047,
+      4067,
+      4068,
+      4069,
+      4070,
+      4071,
+      4129
+    ],
+    "214": [
+      4072,
+      4073,
+      4074,
+      4075
+    ],
+    "215": [
+      4069,
+      4067,
+      4068,
+      4071,
+      4026,
+      4129
+    ],
+    "216": [
+      4056,
+      4040,
+      4039,
+      4076,
+      4077
+    ],
+    "217": [
+      4024,
+      4025,
+      4055,
+      4058
+    ],
+    "218": [
+      4078,
+      4079,
+      4042,
+      4080,
+      4081
+    ],
+    "219": [
+      4056,
+      4040,
+      4086,
+      4076,
+      4087
+    ],
+    "220": [
+      4056,
+      4077,
+      4033,
+      4040,
+      4076
+    ],
+    "221": [
+      4024,
+      4025,
+      4031,
+      4055
+    ],
+    "222": [
+      4093,
+      4064,
+      4094,
+      4048,
+      4095
+    ],
+    "223": [
+      4056,
+      4040,
+      4087,
+      4077,
+      4076
+    ],
+    "224": [
+      4033,
+      4035,
+      4056,
+      4040,
+      4038
+    ],
+    "225": [
+      4024,
+      4025,
+      4055,
+      4058
+    ],
+    "226": [
+      4096,
+      4047,
+      4097,
+      4048,
+      4098
+    ],
+    "227": [
+      4092,
+      4078,
+      4081,
+      4080,
+      4156
+    ],
+    "228": [
+      4024,
+      4025,
+      4031,
+      4017
+    ],
+    "229": [
+      4099,
+      4047,
+      4064,
+      4094
+    ],
+    "230": [
+      4056,
+      4076,
+      4086,
+      4087,
+      4150
+    ],
+    "231": [
+      4088,
+      4089,
+      4092,
+      4090,
+      4091,
+      4157,
+      4158
+    ],
+    "232": [
+      4024,
+      4025,
+      4031,
+      4055
+    ],
+    "233": [
+      4040,
+      4086,
+      4100,
+      4101,
+      4102
+    ],
+    "234": [
+      4103,
+      4104,
+      4081,
+      4105
+    ],
+    "235": [
+      4065,
+      4106,
+      4061,
+      4063,
+      4097
+    ],
+    "236": [
+      4078,
+      4092,
+      4080,
+      4081,
+      4156
+    ],
+    "237": [
+      4024,
+      4025,
+      4031,
+      4058
+    ],
+    "238": [
+      4064,
+      4094,
+      4107,
+      4062
+    ],
+    "239": [
+      4108,
+      4087,
+      4109,
+      4086,
+      4150,
+      4151
+    ],
+    "240": [
+      4024,
+      4025,
+      4031,
+      4058
+    ],
+    "241": [
+      4065,
+      4112,
+      4094,
+      4064,
+      4152
+    ],
+    "242": [
+      4108,
+      4113,
+      4109,
+      4114,
+      4115,
+      4153
+    ],
+    "243": [
+      4061,
+      4059,
+      4063,
+      4065,
+      4154
+    ],
+    "244": [
+      4000,
+      4116,
+      4117,
+      4105,
+      4118,
+      4119
+    ]
+  },
+  "catalog_only": [
+    4050,
+    4051,
+    4052,
+    4053,
+    4054
+  ]
+}

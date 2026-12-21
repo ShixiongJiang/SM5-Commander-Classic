@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>戰役紀錄</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#202f38;background:#f5f3ed;font:15px/1.55 "Microsoft JhengHei UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+header{color:#f8f2df;background:#172b34;border-bottom:4px solid #b69254}
+main,.wrap{width:min(1560px,96%);margin:auto}.wrap{padding:24px 12px}h1{font-size:32px;letter-spacing:2px;margin:3px 0;font-family:"Microsoft JhengHei",sans-serif}h2{font-size:18px;margin:16px 0 5px}
+#legend{color:#ebcc8b;font-size:14px;letter-spacing:1px}#summary{color:#d9e1e0}
+main{padding:0 10px 36px}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
+button,input{color:inherit;border-radius:5px;border:1px solid #c9cdcb;font:inherit;background:white;padding:6px 14px}
+button{cursor:pointer}button[aria-pressed=true],button:hover{color:#fff;background:#214958}input{margin-left:auto;width:200px}
+.grid{border:1px solid #d1d3cb;border-radius:6px;background:white;max-height:64vh;overflow:auto;isolation:isolate}
+table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;text-align:right}
+th,td{padding:9px 12px;border-bottom:1px solid #e6e5de}th{position:sticky;top:0;z-index:2;font-size:14px;color:#374b50;background:#e8ece9;cursor:pointer}
+th:hover{background:#dce5e6}tr:nth-child(even){background:#fafbf9}th:first-child,td:first-child{text-align:left;position:sticky;left:0;border-right:1px solid #e3e5e2}
+td:first-child{background:#fff;z-index:1;font-weight:700}th:first-child{z-index:3}td:last-child,th:last-child{text-align:left}
+tbody tr:hover,tbody tr:hover td{background:#fff3d6}.badge{display:inline-block;color:#1f6286;background:#e6f2f8;font-size:12px;padding:2px 6px;border-radius:3px;margin-right:8px;font-weight:400}
+.other{color:#973829;background:#faeae3}.muted{color:#788488}.gain{color:#087564}.loss{color:#993e2c}.off{color:#3f4778;font-weight:600}.notes{color:#57686c;font-size:13px}
+ul{padding:0 0 0 20px;margin:8px 0}li{margin:4px 0}#scope{background:#fffdf7;border-left:4px solid #b69254;margin-top:16px;padding:10px 14px}
+#count{color:#526568;font-size:14px;margin:6px 0}small{color:#bdbbb3}#mode{margin:0 auto 0 0}
+@media(max-width:760px){main,.wrap{width:100%}h1{font-size:24px}.wrap{padding:14px}th,td{padding:7px}input{margin:0;width:100%}.grid{max-height:66vh}body{font-size:14px}}
+@media print{.actions{display:none}.grid{overflow:visible;max-height:none}table{font-size:9px}th,td{padding:4px;position:static!important}thead{display:table-header-group}header{color:#142e36;background:white}#summary,#legend{color:#142e36}@page{size:landscape;margin:10mm}}
+</style></head>
+<body><header><div class="wrap"><div id="legend"></div><h1 id="title"></h1><div id="summary"></div></div></header>
+<main><div id="scope"></div><div class="actions" id="teams"></div><div id="count" aria-live="polite"></div>
+<div class="grid" tabindex="0"><table><thead><tr id="titles"></tr></thead><tbody id="body"></tbody></table></div>
+<h2>統計說明</h2><ul id="notes"></ul></main>
+<script>
+const report=DATA_PLACEHOLDER;
+const el=id=>document.getElementById(id);
+const node=(parent,tag,label,c='')=>{let a=document.createElement(tag);a.textContent=label;a.className=c;parent.append(a);return a};
+document.title=el('title').textContent=report.title;
+for(let k of ['legend','summary','scope'])el(k).textContent=report[k];
+report.notes.forEach(s=>node(el('notes'),'li',s));
+let filter=-1,mode=0,sort='',dir=1;
+const filters=['全部',...report.teams,'有傷害記錄'].map((txt,i)=>{
+ const btn=node(el('teams'),'button',txt);btn.onclick=()=>{filter=i-1;draw()};return btn;
+});
+const toggle=node(el('teams'),'button','');toggle.id='mode';
+toggle.onclick=()=>{mode=(mode+1)%report.views.length;sort='';draw()};
+const search=node(el('teams'),'input','');search.type='search';search.placeholder='搜尋武將或部隊';search.setAttribute('aria-label','搜尋武將或部隊');search.oninput=draw;
+function draw(){
+ const view=report.views[mode];toggle.textContent='切換至'+report.views[(mode+1)%report.views.length].label;
+ const heads=el('titles'),body=el('body');heads.replaceChildren();body.replaceChildren();
+ filters.forEach((e,i)=>e.setAttribute('aria-pressed',i-1===filter));
+ let q=search.value.trim().toLocaleLowerCase();
+ let rows=report.rows.filter(r=>(filter===-1||filter===r.side||filter===2&&(r.off>0||r.sold>0))&&[r.name,r.alias||'',...(r.notes||[])].join(' ').toLocaleLowerCase().includes(q));
+ function order(k){dir=sort===k?-dir:(k==='name'?1:-1);sort=k;draw()}
+ view.cols.forEach(([key,label])=>{
+   const h=node(heads,'th',label+(sort===key?(dir>0?' ↑':' ↓'):''));h.scope='col';h.tabIndex=0;
+   h.onclick=()=>order(key);h.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();order(key)}};
+ });
+ if(sort)rows.sort((a,b)=>{const x=a[sort],y=b[sort];if(x==null||y==null)return (x==null)-(y==null);
+   return dir*(typeof x==='number'?x-y:String(x).localeCompare(String(y),'zh-Hant'))});
+ for(let r of rows){
+   const tr=node(body,'tr','');
+   for(let [key] of view.cols){
+     let x=r[key],t=node(tr,'td','','');
+     if(key==='name'){node(t,'span',report.teams[r.side],'badge'+(r.side?' other':''));node(t,'span',r.name);continue}
+     if(key==='notes'){t.className='notes';t.textContent=x?.join('，')||'';continue}
+     if(x==null){t.textContent='—';t.className='muted';continue}
+     if(typeof x==='number'&&x!==0)t.className=['heal','joined','extra'].includes(key)?'gain':['taken','lost'].includes(key)?'loss':['off','sold'].includes(key)?'off':'';
+     t.textContent=typeof x==='number'?x.toLocaleString('zh-Hant',{maximumFractionDigits:2}):x;
+   }
+ }
+ el('count').textContent=view.label+'　'+rows.length+' / '+report.rows.length+' 筆　·　點選欄名排序　·　— 表示沒有數據';
+}
+draw();
+</script></body></html>

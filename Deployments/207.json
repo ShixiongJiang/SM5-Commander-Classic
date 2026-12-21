@@ -1,0 +1,1120 @@
+{
+  "morale": [
+    null,
+    null
+  ],
+  "spirit": [
+    null,
+    null
+  ],
+  "personal": {},
+  "changes": [
+    [
+      "general",
+      29,
+      4028,
+      0,
+      43,
+      10
+    ],
+    [
+      "general",
+      30,
+      296,
+      1,
+      11,
+      16
+    ],
+    [
+      "general",
+      31,
+      70,
+      0,
+      50,
+      26
+    ],
+    [
+      "general",
+      32,
+      4007,
+      1,
+      21,
+      21
+    ],
+    [
+      "deputy_lead",
+      10,
+      348,
+      1
+    ],
+    [
+      "deputy_lead",
+      11,
+      346,
+      1
+    ],
+    [
+      "remove",
+      14,
+      3
+    ],
+    [
+      "deputy_lead",
+      12,
+      346,
+      1
+    ],
+    [
+      "deputy_lead",
+      9,
+      348,
+      1
+    ],
+    [
+      "deputy_lead",
+      7,
+      345,
+      1
+    ],
+    [
+      "remove",
+      20,
+      2
+    ],
+    [
+      "deputy_attach",
+      31,
+      348
+    ],
+    [
+      "deputy_attach",
+      29,
+      346
+    ],
+    [
+      "deputy_attach",
+      10,
+      349
+    ],
+    [
+      "remove",
+      14,
+      2
+    ],
+    [
+      "deputy_attach",
+      11,
+      347
+    ],
+    [
+      "deputy_attach",
+      12,
+      348
+    ],
+    [
+      "deputy_attach",
+      8,
+      346
+    ],
+    [
+      "type",
+      23,
+      3,
+      0,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      24,
+      3,
+      0,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      25,
+      3,
+      0,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      15,
+      1,
+      4,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      15,
+      2,
+      0,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      16,
+      2,
+      0,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      17,
+      2,
+      4,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      21,
+      1,
+      0,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      22,
+      1,
+      0,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      23,
+      1,
+      4,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      23,
+      2,
+      0,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      24,
+      1,
+      4,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      24,
+      2,
+      0,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      25,
+      1,
+      4,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      25,
+      2,
+      0,
+      {
+        "soldiers": 7
+      }
+    ],
+    [
+      "type",
+      4,
+      2,
+      2,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      6,
+      1,
+      4,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      18,
+      2,
+      2,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      20,
+      2,
+      2,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      21,
+      2,
+      2,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      22,
+      2,
+      2,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      5,
+      1,
+      2,
+      {
+        "soldiers": 8
+      }
+    ],
+    [
+      "type",
+      16,
+      1,
+      4,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      19,
+      1,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      19,
+      2,
+      4,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      20,
+      1,
+      5,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      8,
+      2,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      10,
+      2,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      11,
+      1,
+      5,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      11,
+      2,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      12,
+      1,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      12,
+      2,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      29,
+      1,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      31,
+      1,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      3,
+      2,
+      5,
+      {
+        "soldiers": 11
+      }
+    ],
+    [
+      "type",
+      8,
+      1,
+      4,
+      {
+        "soldiers": 11
+      }
+    ],
+    [
+      "type",
+      9,
+      1,
+      2,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      10,
+      1,
+      2,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      2,
+      3,
+      1,
+      {
+        "soldiers": 13
+      }
+    ],
+    [
+      "type",
+      7,
+      1,
+      2,
+      {
+        "soldiers": 11
+      }
+    ],
+    [
+      "type",
+      17,
+      1,
+      0,
+      {
+        "soldiers": 12
+      }
+    ],
+    [
+      "type",
+      2,
+      2,
+      4,
+      {
+        "soldiers": 14
+      }
+    ],
+    [
+      "type",
+      14,
+      1,
+      0,
+      {
+        "soldiers": 14
+      }
+    ],
+    [
+      "type",
+      4,
+      1,
+      4,
+      {
+        "soldiers": 16
+      }
+    ],
+    [
+      "type",
+      13,
+      1,
+      9,
+      {
+        "soldiers": 21
+      }
+    ],
+    [
+      "type",
+      18,
+      1,
+      0,
+      {
+        "soldiers": 16
+      }
+    ],
+    [
+      "type",
+      2,
+      1,
+      0,
+      {
+        "soldiers": 17
+      }
+    ],
+    [
+      "type",
+      13,
+      4,
+      0,
+      {
+        "soldiers": 17
+      }
+    ],
+    [
+      "type",
+      3,
+      1,
+      0
+    ],
+    [
+      "type",
+      13,
+      2,
+      4
+    ],
+    [
+      "type",
+      13,
+      3,
+      2
+    ],
+    [
+      "type",
+      17,
+      0,
+      0
+    ],
+    [
+      "type",
+      32,
+      0,
+      0
+    ],
+    [
+      "type",
+      16,
+      0,
+      6,
+      {
+        "soldiers": 22
+      }
+    ],
+    [
+      "type",
+      22,
+      0,
+      0,
+      {
+        "soldiers": 22
+      }
+    ],
+    [
+      "type",
+      24,
+      0,
+      5,
+      {
+        "soldiers": 22
+      }
+    ],
+    [
+      "type",
+      25,
+      0,
+      5,
+      {
+        "soldiers": 22
+      }
+    ],
+    [
+      "type",
+      18,
+      0,
+      6,
+      {
+        "soldiers": 24
+      }
+    ],
+    [
+      "type",
+      20,
+      0,
+      0,
+      {
+        "soldiers": 25
+      }
+    ],
+    [
+      "type",
+      23,
+      0,
+      5,
+      {
+        "soldiers": 25
+      }
+    ],
+    [
+      "type",
+      7,
+      0,
+      0,
+      {
+        "soldiers": 26
+      }
+    ],
+    [
+      "type",
+      8,
+      0,
+      0,
+      {
+        "soldiers": 29
+      }
+    ],
+    [
+      "type",
+      19,
+      0,
+      6,
+      {
+        "soldiers": 29
+      }
+    ],
+    [
+      "type",
+      30,
+      0,
+      0,
+      {
+        "soldiers": 29
+      }
+    ],
+    [
+      "type",
+      9,
+      0,
+      0,
+      {
+        "soldiers": 30
+      }
+    ],
+    [
+      "type",
+      21,
+      0,
+      0,
+      {
+        "soldiers": 30
+      }
+    ],
+    [
+      "type",
+      6,
+      0,
+      0,
+      {
+        "soldiers": 31
+      }
+    ],
+    [
+      "type",
+      15,
+      0,
+      6,
+      {
+        "soldiers": 31
+      }
+    ],
+    [
+      "type",
+      29,
+      0,
+      5,
+      {
+        "soldiers": 32
+      }
+    ],
+    [
+      "type",
+      4,
+      0,
+      8,
+      {
+        "soldiers": 40
+      }
+    ],
+    [
+      "type",
+      11,
+      0,
+      0,
+      {
+        "soldiers": 37
+      }
+    ],
+    [
+      "type",
+      12,
+      0,
+      0,
+      {
+        "soldiers": 37
+      }
+    ],
+    [
+      "type",
+      5,
+      0,
+      8,
+      {
+        "soldiers": 43
+      }
+    ],
+    [
+      "type",
+      14,
+      0,
+      7,
+      {
+        "soldiers": 30
+      }
+    ],
+    [
+      "type",
+      31,
+      0,
+      8,
+      {
+        "soldiers": 43
+      }
+    ],
+    [
+      "type",
+      3,
+      0,
+      0,
+      {
+        "soldiers": 44
+      }
+    ],
+    [
+      "type",
+      10,
+      0,
+      0,
+      {
+        "soldiers": 45
+      }
+    ],
+    [
+      "type",
+      13,
+      0,
+      0,
+      {
+        "soldiers": 35
+      }
+    ],
+    [
+      "type",
+      2,
+      0,
+      8,
+      {
+        "soldiers": 61
+      }
+    ],
+    [
+      "type",
+      2,
+      0,
+      8,
+      {
+        "soldiers": 57
+      }
+    ],
+    [
+      "type",
+      2,
+      1,
+      0,
+      {
+        "soldiers": 16
+      }
+    ],
+    [
+      "type",
+      2,
+      2,
+      4,
+      {
+        "soldiers": 13
+      }
+    ],
+    [
+      "type",
+      2,
+      3,
+      1,
+      {
+        "soldiers": 12
+      }
+    ],
+    [
+      "type",
+      3,
+      0,
+      0,
+      {
+        "soldiers": 41
+      }
+    ],
+    [
+      "type",
+      3,
+      1,
+      0,
+      {
+        "soldiers": 18
+      }
+    ],
+    [
+      "type",
+      3,
+      2,
+      5,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      4,
+      0,
+      8,
+      {
+        "soldiers": 38
+      }
+    ],
+    [
+      "type",
+      4,
+      1,
+      4,
+      {
+        "soldiers": 15
+      }
+    ],
+    [
+      "type",
+      5,
+      0,
+      8,
+      {
+        "soldiers": 41
+      }
+    ],
+    [
+      "type",
+      6,
+      0,
+      0,
+      {
+        "soldiers": 29
+      }
+    ],
+    [
+      "type",
+      7,
+      0,
+      0,
+      {
+        "soldiers": 25
+      }
+    ],
+    [
+      "type",
+      7,
+      1,
+      2,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      8,
+      0,
+      0,
+      {
+        "soldiers": 27
+      }
+    ],
+    [
+      "type",
+      8,
+      1,
+      4,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "type",
+      9,
+      0,
+      0,
+      {
+        "soldiers": 28
+      }
+    ],
+    [
+      "type",
+      10,
+      0,
+      0,
+      {
+        "soldiers": 42
+      }
+    ],
+    [
+      "type",
+      10,
+      2,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      11,
+      0,
+      0,
+      {
+        "soldiers": 35
+      }
+    ],
+    [
+      "type",
+      11,
+      1,
+      5,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      11,
+      2,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      12,
+      0,
+      0,
+      {
+        "soldiers": 35
+      }
+    ],
+    [
+      "type",
+      12,
+      1,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      12,
+      2,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      29,
+      0,
+      5,
+      {
+        "soldiers": 30
+      }
+    ],
+    [
+      "type",
+      29,
+      1,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "type",
+      31,
+      0,
+      8,
+      {
+        "soldiers": 41
+      }
+    ],
+    [
+      "type",
+      31,
+      1,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "remove",
+      8,
+      2
+    ],
+    [
+      "squad",
+      8,
+      0,
+      {
+        "soldiers": 10
+      }
+    ],
+    [
+      "remove",
+      10,
+      2
+    ],
+    [
+      "squad",
+      10,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "remove",
+      11,
+      2
+    ],
+    [
+      "squad",
+      11,
+      0,
+      {
+        "soldiers": 9
+      }
+    ],
+    [
+      "remove",
+      12,
+      2
+    ],
+    [
+      "squad",
+      12,
+      0,
+      {
+        "soldiers": 9
+      }
+    ]
+  ]
+}
