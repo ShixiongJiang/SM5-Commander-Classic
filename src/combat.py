@@ -3,7 +3,7 @@ Read the game's own target relationships. Only update data for occupied combat s
 Never reuse a cached address as an identity. No executable, instruction, or archive edits.
 """
 from battledata import *
-from factions import three_way, affiliations
+from factions import three_way, affiliations, field_rivalry
 from combat_rules import *
 from rest import Recovery,CEILING
 from supply_field import SupplyField
@@ -24,7 +24,7 @@ from withdraw_contact import WithdrawalContacts
 from retreat_speed import point as order_point
 from strategy_route import can_attack,downhill_step
 from vision import read_gates, FORTS_OFFSET, FORT_SIZE
-from base_recovery import BaseRecovery, retreat_owners
+from base_recovery import BaseRecovery, contested_sites, retreat_owners
 from march_recovery import MarchRecovery
 from contact_idle import ContactIdle, MAX_GAP as CONTACT_GAP
 from skills import Skills,Tactics,SPECIAL,SKILL_TYPES
@@ -1342,7 +1342,10 @@ class Field:
                 if requests or self.strategies.active or self.traps.active:
                     players={ptr(self.g,0x7b5898+offset) for offset in (0x98,0x190)}
                 self.strategies.step(frame,self.scene,groups,leaders,requests,effects,gates,ownership,
-                                     paused,players,self.concealed,withdrawing,affiliations=self.affiliations)
+                                     paused,players,self.concealed,withdrawing,affiliations=self.affiliations,
+                                     rivals=bool(self.affiliations and sg[24]&4 and
+                                                 (requests or self.strategies.active) and
+                                                 field_rivalry(self.g,self.scene,self.p)))
                 controls=self.strategies.expand(self.scene,groups,effects)
             override=controls.keys()|effects.keys()
             retasked=bool(override.intersection(withdrawing) or override.intersection(self.concealed))
@@ -1418,7 +1421,8 @@ class Field:
             cmd.affiliations=self.affiliations
             self.war.update(frame,cmd,leaders,gates,self.confusion,inactive)
             self.base_recovery.step(self,frame,forts,ownership,self.postures.report,
-                inactive|effects.keys()|self.confusion.struck|self.postures.passing.keys(),patrols)
+                inactive|effects.keys()|self.confusion.struck|self.postures.passing.keys(),patrols,
+                contested_sites(tactics,self.confusion.downhill))
         cmd.controls=controls
         cmd.chasing=chasing_now
         cmd.no_attack=chasing_now|{i for i,row in controls.items() if row['kind'] in ('偽報','離間')}

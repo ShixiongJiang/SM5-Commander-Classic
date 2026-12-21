@@ -1,4 +1,4 @@
-"""Limit SM5's native base recovery. Never write a heal or change a capture."""
+"""Limit native recovery only under attack. Never write a heal or change a capture."""
 from dataclasses import dataclass, field
 from struct import Struct
 from base_capture import LIMITS
@@ -64,13 +64,25 @@ class Site:
             if not n:break
 
 
+def contested_sites(tactics,downhill):
+    # Use the actual footprint and all live squads, including the vanguard.
+    # A friendly supply column never counts as an intruder. Ranged fire can
+    # reach a base even if the enemy is still outside its boundary.
+    threatened=set(downhill.attacked) if downhill.last==tactics.frame else set()
+    for slot,site in tactics.sites.items():
+        q=tactics.groups[slot]
+        if q.count and q.team!=tactics.ownership.get(site,q.team):
+            threatened.add(site)
+    return threatened
+
+
 class BaseRecovery:
     def __init__(self):
         self.sites={}
         self.report={}
         self.pending=None
 
-    def step(self,field,frame,records,owners,posts,blocked,patrols):
+    def step(self,field,frame,records,owners,posts,blocked,patrols,contested):
         self.report={}
         if not records or len(records)!=20*FORT_SIZE:return
         sc=field.scene
@@ -115,7 +127,10 @@ class BaseRecovery:
                 # scripted adjustments are not normal regeneration. Never
                 # apply a correction across a long gap or ownership change.
                 if 0<gain<=(gap+FPS-1)//FPS and gap<=2*FPS:
-                    allow=min(gain,sum(s.credit.values()))
+                    # Leave SM5's normal recovery alone as soon as the base
+                    # is clear. Reinforcement dispatch is independent of HP.
+                    under_attack=j in contested
+                    allow=min(gain,sum(s.credit.values())) if under_attack else gain
                     denied=gain-allow
                     if denied:
                         old,new=HP.pack(hp),HP.pack(hp-denied)
@@ -125,7 +140,7 @@ class BaseRecovery:
                                 hp-=denied
                                 s.denied+=denied
                         finally:self.pending=None
-                    s.spend(allow)
+                    if under_attack:s.spend(allow)
                     s.allowed+=allow
                 if hp>=limit:s.credit.clear()
                 s.frame,s.hp=frame,hp

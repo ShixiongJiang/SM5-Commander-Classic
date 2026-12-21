@@ -9,6 +9,7 @@ from orders import army, bases_for
 from factions import hostile_army, enemies_bases, opponents_of
 from retreat_speed import multiplier
 from story_ai import free, players
+from story_control import story_locked
 
 # Estimates in map squares and battle seconds. Compare the same formation
 # arriving normally and with the real +1 spirit, without granting a bonus.
@@ -189,7 +190,7 @@ class Charges:
         if i not in self.team or not c.assault_site(self.site,self.ai.side):return False
         human = players(c.b)
         if human is None or self.team.keys() & human:return False
-        if any(c.b.roles.get(k)!=role or k not in c.b.units or k in c.manual
+        if any(c.b.roles.get(k)!=role or k not in c.b.units or k in c.manual or story_locked(c,k)
                or k in c.stagger or k in c.retiring or k not in army(self.ai.side)
                or c.posture(k).get('combat') for k,role in self.team.items()):return False
         if c.plans.get(i) == ['突擊',self.site] and any(
@@ -198,6 +199,8 @@ class Charges:
         return any(set(ids)==self.team.keys() for ids,*_ in front.options(self.site,self.team,2))
 
     def start(self,c,goals,candidates):
+        candidates = [i for i in candidates if not story_locked(c,i)]
+        if not candidates:return False
         self.active = {i:v for i,v in self.active.items()
                        if i in army(self.ai.side) and c.b.roles.get(i)==v[0] and i in c.b.units and v[1]>c.frame
                        and (i in c.assaults or c.posture(i).get('surge_end',0)>c.frame)}
@@ -225,7 +228,7 @@ class Charges:
         for i,role in self.team.items():
             ready = i in self.ai.preparing
             row = rows.get(i,{})
-            if (row.get('role') != role or row.get('fight') or c.guarding(i,self.ai.side)
+            if (row.get('role') != role or row.get('fight') or story_locked(c,i) or c.guarding(i,self.ai.side)
                     or not free(c,i,self.ai.side,role,human,ready)
                     or i in c.targets or i in c.marches or not c.assault_site(j,self.ai.side)):continue
             if ready:

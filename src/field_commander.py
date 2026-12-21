@@ -9,6 +9,7 @@ from retreat_route import cell, gate_key, retreat_path as path, start_route, wit
 from scenario import ints, split
 from scenario_power import actions
 from story_ai import completed, free, players, reserved_adviser
+from story_control import story_locked
 from supply_field import posts
 from army_morale import site_sizes
 from battle_forecast import Front, Charges
@@ -131,6 +132,7 @@ class Offensive:
         if not self.pending or self.pending[0] is not job:return True
         if not c.sight or not c.token or abs(c.frame-c.status.get('frame',0)) > FPS:return False
         i, role = job[0], job[6]
+        if story_locked(c,i):return False
         if i not in army(self.side) or c.side(i) != self.side or not opponents_of(c.b, self.side):return False
         retreat = self.pending[1] == '撤退'
         if not retreat and i == reserved_adviser(c, self.side):return False
@@ -214,6 +216,7 @@ class Offensive:
             role = rows[i]['role']
             # Keep named attack orders, player orders and scripted missions.
             if (i in human or i not in army(self.side) or i not in b.units or c.side(i) != self.side
+                    or story_locked(c,i)
                     or role not in ROLES or b.roles.get(i) != role or c.identities.get(i) != role
                     or i in sc.commanders or i in sc.protected or i in sc.escorts or i in self.blocked
                     or i in sc.bosses and not (i in self.staged and i in self.used)
@@ -272,6 +275,7 @@ class Offensive:
         terrain=(gate_key(gates),frozenset(held))
         candidates=[]
         for i in eligible:
+            if story_locked(c,i):continue
             start=c.b.units[i]
             for j,point in sc.forts.items():
                 gap=dist(start,point)
@@ -299,13 +303,23 @@ class Offensive:
         held = bases_for(b, self.side) - enemies_bases(b, self.side)
         goals = {j for j in sc.forts if c.assault_site(j, self.side)}
         busy = set(stop) | set(c.manual) | set(c.relief) | set(c.targets)
+        # A temporary native order supersedes our previous assignment. Do
+        # not add these slots to the campaign's permanent exclusion set.
+        locked = {i for i in army(self.side) if i in b.units and story_locked(c,i)}
+        busy.update(locked)
+        for i in locked:
+            self.native.pop(i,None)
+            if (i in self.advancing or i in self.preparing) and c.deployment.get(i,(None,))[0] is not None:
+                c.deployment.pop(i,None)
+        if locked.intersection(self.charges.team):
+            self.charges.cancel(c,self.charges.team.keys()-locked)
         counts = Counter()
         for i, (role, kind, j, at) in list(self.advancing.items()):
             # A capture opens up another forward order. Leave a short
             # interval for the unit to consolidate or begin preparation.
             rally = kind == '守城'
             arrived = rally and rows.get(i, {}).get('site') == j
-            if (i not in army(self.side) or i not in b.units or b.roles.get(i) != role or i in c.manual
+            if (i not in army(self.side) or i not in b.units or b.roles.get(i) != role or i in c.manual or i in locked
                     or j not in (held if rally else goals) or arrived
                     or f-at >= (35 if rally else 95)*FPS):
                 del self.advancing[i]
@@ -397,6 +411,7 @@ class Offensive:
 
     def send(self, c, i, kind, target):
         if i not in army(self.side) or c.side(i) != self.side or not opponents_of(c.b, self.side):return False
+        if story_locked(c,i):return False
         try:
             c.order(i, kind, None if kind == '突擊準備' else target, self.side, automatic=True, paid=True)
         except Offline:

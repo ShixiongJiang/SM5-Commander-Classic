@@ -2,7 +2,7 @@
 
 《真·三國無雙 5》繁体中文 PC 版的战场指挥模组。包含 45 个剧本、战前编辑器、F6 军令面板、计策、武将个性和战报。电脑使用经典版的规则指挥逻辑，无需模型或 GPU 推理。
 
-**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/ShixiongJiang/SM5-Commander-Classic/releases/download/v1.1.0/SM5-Commander-Classic.exe)**
+**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.1/SM5-Commander-Classic.exe)**
 
 [English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
 
@@ -19,6 +19,8 @@
 | 修改剧本、武将或部队 | 双击 `Editor.cmd` |
 | 没有保留下载的 EXE | 双击 `Play.cmd` |
 | 异常退出后还原 | 关闭游戏，双击 `Restore.cmd`，等待完成提示 |
+
+**從 1.1.0 更新**　先關閉遊戲與舊啟動器。雙擊 1.1.1 即可更新原版程式檔，保留已編輯的劇本和存檔。若曾改過程式碼，請先備份，啟動器不會覆蓋已修改的程式。
 
 **已有 1.0 版**　请先退出旧版并完成还原。新版使用单独的 `CommanderClassic` 文件夹，保留旧版 `CommanderMod`，不会自动迁移个人编辑。不要同时运行两个版本。
 
@@ -40,13 +42,15 @@
 
 ## English setup
 
-**[Download the Windows EXE](https://github.com/ShixiongJiang/SM5-Commander-Classic/releases/download/v1.1.0/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
+**[Download the Windows EXE](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.1/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
 
 1. Close the game and back up your saves. You need a writable installation of the supported Traditional Chinese PC edition.
 2. Double-click **SM5-Commander-Classic.exe**. Choose **SM5_WIN.exe** the first time, or put the download next to it for automatic detection.
 3. The launcher checks the game files, creates a **CommanderClassic** folder beside the game and starts the game. Use the same download each time. Hold Shift while opening it to pick a different game folder.
 
 **F6** commands your army. **F7** inspects the opposing army in single-player. **F8** toggles the movement boost. Single-player attack protection stays active. The classic rule-based commander runs locally. The interface and reports use Traditional Chinese.
+
+**Updating from 1.1.0**  Close the game and the old launcher, then run the new EXE. It updates recognized program files and preserves edited deployments and saves. It stops if the program files have been customized.
 
 In the installed **CommanderClassic** folder, **Editor.cmd** opens the pre-battle editor and **Play.cmd** launches the game. Both use the bundled runtime. The launcher stores the game folder in `%LOCALAPPDATA%\SM5-Commander-Classic\game.txt`. Version 1.0 installations in `CommanderMod` stay separate. Restore the old version before using this one. Personal edits are not copied automatically.
 

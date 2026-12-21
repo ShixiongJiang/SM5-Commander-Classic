@@ -9,6 +9,7 @@ from march_contact import chief, nearby, withdrawing
 from orders import army, bases_for
 from retreat_route import with_walls
 from story_ai import reserved_adviser
+from story_control import story_locked
 from stratagems import reachable
 
 CONTACT = 4.
@@ -66,7 +67,7 @@ def assess(c, ai, rows, human):
 
 def scripted(c, ai, i):
     s = c.story
-    return (c.frame < ai.native.get(i, 0) or
+    return (story_locked(c, i) or c.frame < ai.native.get(i, 0) or
             bool(s and (i in s.actors or i in s.preparing or
                         c.frame < s.assigned.get(i, (None, 0))[1])))
 
@@ -122,7 +123,7 @@ def respond(c, ai, rows, human, held):
     danger = assess(c, ai, rows, human)
     if not danger:return False
     i = danger.leader
-    if (danger.escape and held and i not in c.retiring and not c.retreat_wait(i)
+    if (danger.escape and held and not story_locked(c, i) and i not in c.retiring and not c.retreat_wait(i)
             and c.frame >= getattr(c, 'failed_retreats', {}).get(i, 0)):
         x, z = c.b.units[i]
         site = c.b.scene.base_at(x*1000, z*1000)

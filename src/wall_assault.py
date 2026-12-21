@@ -11,6 +11,7 @@ from independent import GATES,GATE_SIZE,GATE_DATA
 from confusion import FPS
 from balance import ratings
 from campaign import ROLES
+from story_control import story_locked
 
 REACH=15.                     # map squares from the gate
 CAPTAIN,CREW=369,339
@@ -185,7 +186,7 @@ def storm(c,stop):
     def targets(rows):return [row for row in rows if row[3]=='弩砲'] or rows
     live={k:{r[0] for r in targets(rows)} for k,_,_,rows in walls}
     def free(i,side):
-        return (i in b.units and i in army(side) and 2<=i<60 and i not in blocked
+        return (i in b.units and i in army(side) and 2<=i<60 and i not in blocked and not story_locked(c,i)
                 and i not in c.hidden and i not in c.targets and i not in c.relief
                 and i not in getattr(c,'plans',{}) and i not in getattr(c,'retiring',{})
                 and climber(b.roles.get(i)))
@@ -236,12 +237,12 @@ def storm(c,stop):
             progress.pop(i,None)
             retry.pop(i,None)
     for i,(k,parent) in list(follow.items()):
-        if i in plans:continue
+        if i in plans or story_locked(c,i):continue
         if i not in c.manual and i in b.units and parent in b.units and i not in blocked:
             c.assignments[i]=parent
         if i in c.manual or i not in blocked or i not in b.units or parent not in b.units:follow.pop(i)
     for i,k in list(c.__dict__.setdefault('storm_capture',{}).items()):
-        if k in gates or i in blocked:continue
+        if k in gates or i in blocked or story_locked(c,i):continue
         c.storm_capture.pop(i)
         kind,dest=intents.get(i,(None,None))
         if (kind=='攻城' and i in c.manual and i in b.units
@@ -487,7 +488,7 @@ def garrison(c,stop):
         return (side,gate) if key==k and side<2 and attacker==1-side and phase in (1,2) and gate[0x18] else None
     players={struct.unpack_from('<I',state,o)[0] for o in (0x98,0x190)}
     for i,(k,_,until) in list(posts.items()):
-        if i not in b.units or i in c.manual or f>=until or not held(k):posts.pop(i)
+        if i not in b.units or i in c.manual or f>=until or story_locked(c,i) or not held(k):posts.pop(i)
     sc=b.scene
     for k in range(3):
         wall=held(k)
@@ -499,7 +500,7 @@ def garrison(c,stop):
         door=struct.unpack_from('<3f',gate,0)
         door=(door[0]/1000,door[2]/1000)
         for i in sorted(army(side),key=lambda i:dist(b.units.get(i,(999.,999.)),door)):
-            if (i not in b.units or i>=36 or i in players or i in stop or i in posts or i in c.manual
+            if (i not in b.units or i>=36 or i in players or i in stop or i in posts or i in c.manual or story_locked(c,i)
                     or i in c.targets or i in c.assignments or i in c.hidden or i in c.relief
                     or i in c.__dict__.get('storming',()) or i in sc.bosses or i in sc.protected
                     or i in sc.escorts):continue
@@ -513,7 +514,7 @@ def garrison(c,stop):
             q=min(free,key=lambda q:dist((q[0]+.5,q[1]+.5),(x,z)))
             def valid(i=i,role=role,side=side,k=k):
                 again=b.read(p+GATES+k*GATE_SIZE+GATE_DATA,0x28)
-                return (i in b.units and b.roles.get(i)==role and i in army(side) and i not in c.manual
+                return (i in b.units and b.roles.get(i)==role and i in army(side) and i not in c.manual and not story_locked(c,i)
                         and len(again)==0x28 and struct.unpack_from('<I',again,0x24)[0] in (1,2))
             try:
                 if b.issue(i,hold(i,*q),shortname(i)+' 登城守備',None,False,check=valid) is False:return False

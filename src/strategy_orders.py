@@ -35,6 +35,9 @@ def _officer(c, i, side, human):
 
 
 def _caster_error(c, i, side, human, automatic, *, preview=False, kind=None):
+    story = getattr(c, 'story_block', None)
+    if story and (reason := story(i)):
+        return reason
     if automatic:
         if (not opponents_of(c.b,side) or not cpu_side(side, c.status.get('war', {}).get('mode'))
                 or (getattr(c,'panel_request',None) is not None and not cpu_side(side,c.panel_request))
@@ -167,6 +170,7 @@ class Control:
     point: tuple = None
     reduction: float = 0
     confused: bool = False
+    mission: tuple = None
 
     @property
     def label(self):
@@ -213,7 +217,7 @@ def blocked(c, state, i):
                 and _current(c.b, i, row.team, row.role))
 
 
-def _cancel(c, i):
+def _cancel(c, i, *, story=False):
     from wall_assault import forget
     forget(c, i)
     if c.story:
@@ -234,7 +238,7 @@ def _cancel(c, i):
         # A paid withdrawal can be interrupted between dispatch and the
         # bridge acknowledgement. Keep its destination, never its old leg.
         job=c.inflight
-        if (job[1][3]==14 and job[-1] is not None and job[3]
+        if (not story and job[1][3]==14 and job[-1] is not None and job[3]
                 and c.plans.get(i)==['撤退',job[-1]]
                 and _current(c.b,i,job[-2],job[6])):
             job[3]()
@@ -243,7 +247,7 @@ def _cancel(c, i):
     # A control takes priority over the active movement. Preserve only
     # an already accepted withdrawal, never an unissued or unrelated job.
     retreat = c.retiring.get(i)
-    if (retreat and c.identities.get(i) == c.b.roles.get(i)
+    if (not story and retreat and c.identities.get(i) == c.b.roles.get(i)
             and c.plans.get(i) == ['撤退',retreat[0]]):
         c.retreat_paths.pop(i,None)
         c.detours.pop(i,None)
@@ -318,7 +322,8 @@ def sync(c):
                 if plan[1] is not None and c.jobs:
                     c.jobs = deque(j for j in c.jobs if j is not plan[1])
         for i, row in preparing.items():
-            if i not in c.retiring and i not in c.stagger:
+            if (i not in c.retiring and i not in c.stagger
+                    and not (getattr(c, 'story_block', None) and c.story_block(i))):
                 c.plans.setdefault(i, [row['kind'], None])
 
     # A missed combat.json poll should not unlock orders. A fresh empty
@@ -340,6 +345,14 @@ def sync(c):
                 c.retiring[i]=(c.retiring[i][0],c.frame,c.b.units[i])
                 c.retreat_launch[i]=c.frame
                 c.states[i]='繼續撤退'
+                continue
+            guard = getattr(c, 'story_control', None)
+            if guard and guard.reason(c.b, i):
+                # Hostile control still has priority. Only repair a native
+                # pursuit/approach if we actually displaced it.
+                if last and (cmd := guard.recovery(c.b, i)):
+                    c.releasing[i] = replace(row, mission=cmd)
+                c.states.pop(i, None)
                 continue
             c.states[i] = '原地防守'
             if not last or last[0][3] != 5:
@@ -431,7 +444,11 @@ def drive(c, latest):
             continue
         if any(job[0] == i for job in c.jobs):
             continue
-        todo.append((1, 0, i, row, hold(i, *validpoint(b.units[i])), None))
+        if row.mission and c.story_control.recovery(b, i) != row.mission:
+            del c.releasing[i]
+            continue
+        cmd = list(row.mission) if row.mission else hold(i, *validpoint(b.units[i]))
+        todo.append((1, 0, i, row, cmd, None))
     for i, row in c.controls.items():
         if i in human or not c.status:
             continue
@@ -461,6 +478,8 @@ def drive(c, latest):
             if not release and current != row:
                 return False
         if release:
+            if row.mission and c.story_control.recovery(b, i, force=True) != row.mission:
+                return False
             return i not in c.stagger and not any(job[0] == i for job in c.jobs)
         current_gates = gates
         if isinstance(b, Bridge) and row.kind in ('挑釁','偽報'):
@@ -471,7 +490,7 @@ def drive(c, latest):
         return (c.controls.get(i) == row and row.start <= b.frame < row.end
                 and _command(c, i, row, current_gates)[0] == cmd)
 
-    text = shortname(i) + (' 原地防守' if release else ' ' + row.label)
+    text = shortname(i) + (' 恢復劇情' if row.mission else ' 原地防守' if release else ' ' + row.label)
     if b.issue(i, cmd, text, None, False, check=valid) is False:
         return
     if release:

@@ -10,3 +10,19 @@ __pycache__/
 /*.json
 /*.tmp
 /*.request
+
+# Classic uses the original rule-based commander. Keep training and inference
+# artifacts in the separate development repository.
+/CommanderV3/
+/simulator/
+/src/commander_*
+!/src/commander_rescue.py
+/src/guandu_commander.py
+/assets/commander-*
+*.f32
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.npy
+*.npz

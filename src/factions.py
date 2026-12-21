@@ -24,10 +24,51 @@ def own_bases(b,side):
     if side not in (0,1,2):return set()
     return getattr(b,('friendly_bases','enemy_bases','yellow_bases')[side],set())
 
+# Native event 390 ends the two rival campaigns in both directions.
+# Read its actual completion, not an estimated timer or a dialogue cue.
+ALLIANCE_EVENT = {209:35, 217:78}
+
+
+def rivalry(scene, completed):
+    event=ALLIANCE_EVENT.get(getattr(scene,'index',None))
+    if event is None or completed is None:return False
+    try:
+        return completed(event) is False
+    except (OSError,RuntimeError,ValueError,IndexError):
+        # An unreadable event record is not authority to attack another army.
+        return False
+
+
+def field_rivalry(game, scene, stage):
+    """The combat process has no command channel. Check the same native flag."""
+    if getattr(scene,'index',None) not in ALLIANCE_EVENT:return False
+    def word(p):
+        raw=game.read(p,4)
+        if not raw or len(raw)!=4:raise OSError('battle state unavailable')
+        return int.from_bytes(raw,'little')
+    def completed(event):
+        manager=word(0x75d550)
+        if (not 0x100000<manager<0x7fff0000 or word(0x75d490)!=stage or
+                word(manager+0x1b00)!=stage+0xc7320+scene.s5):
+            return None
+        return bool(word(manager+0x1984+4*(event//32)) & (1<<(event%32)))
+    return rivalry(scene,completed)
+
+
+def rivals(b):
+    if (getattr(getattr(b,'scene',None),'index',None) not in ALLIANCE_EVENT
+            or not getattr(b,'relations',4)&4):return False
+    state=getattr(b,'rivals',None)
+    if state is None:
+        state=rivalry(b.scene,getattr(getattr(b,'channel',None),'completed',None))
+    return state is True
+
+
 def opponents_of(b,side):
     # Diplomacy determines potential targets, never who may issue an order.
     active=three_way(b) and getattr(b,'relations',4)&4
     if side==0:return (1,2) if active else (1,)
+    if active and side in (1,2) and rivals(b):return (0,3-side)
     if side==1 or side==2 and active:return (0,)
     return ()
 

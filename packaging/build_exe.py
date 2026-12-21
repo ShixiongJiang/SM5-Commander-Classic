@@ -60,6 +60,14 @@ def package_files():
         raise ValueError('Use a source checkout outside the game directory')
     tracked = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '-z'])
     for name in sorted(tracked.decode('utf8').split('\0')):
+        # Classic ships the original rule-based controller only. Check the full
+        # tracked list, including files that are not normally packaged.
+        low = name.lower()
+        if (low.startswith(('commanderv3/', 'simulator/', 'assets/commander-')) or
+                low.startswith('src/commander_') and low != 'src/commander_rescue.py' or
+                low == 'src/guandu_commander.py' or
+                low.endswith(('.f32', '.pt', '.pth', '.onnx', '.safetensors', '.npy', '.npz'))):
+            raise ValueError('Non-Classic file in checkout: ' + name)
         if name.startswith(('assets/', 'docs/', 'src/', 'Deployments/')) or name in {
                 'README.md', 'classic_install.py', 'classic_setup.py', 'launch.pyw',
                 'more-models.on', 'Backups/before-battle-editor/scenarios/sha256.json',
@@ -97,6 +105,7 @@ def build(out):
                         '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
                         '/resource:' + str(bundle) + ',classic.zip',
                         '/resource:' + str(hashes) + ',files.sha256',
+                        '/resource:' + str(HERE / 'upgrade-1.1.0.sha256') + ',upgrade.sha256',
                         '/out:' + str(exe), str(HERE / 'Classic.cs')], check=True)
         print(exe, exe.stat().st_size, hashlib.sha256(exe.read_bytes()).hexdigest())
 

@@ -1,6 +1,6 @@
 """F6 / F7 orders and automatic plans for native single-player formations."""
 from orders import *
-from factions import opponents_of, enemies_bases, cpu_side
+from factions import opponents_of, enemies_bases, cpu_side, rivals
 from campaign import ROLES
 import json
 from confusion import FPS,send_signal
@@ -73,8 +73,11 @@ class Controller:
         self.yellow_offensive=None
         self.manual=set()
         self.story=None
+        self.story_control=None
         if getattr(b,'channel',None) and hasattr(b,'start'):
             from story_ai import Story
+            from story_control import StoryControl
+            self.story_control=StoryControl(b)
             story=Story(b.scene)
             if story.launch or story.reserves:self.story=story
         self.storm_intent={}
@@ -136,8 +139,13 @@ class Controller:
             bonuses=[sum(self.site_income.get(j,0) for j in bases) for bases in owned]
             self.points.tick(self.frame,commander_leadership(self.b),tuple(map(len,owned)),
                              self.token if self.frame else None,bonuses=bonuses)
+    def story_block(self,i):
+        guard=getattr(self,'story_control',None)
+        return guard.reason(self.b,i) if guard else ''
+    def sync_story_control(self):
+        if self.story_control:self.story_control.sync(self)
     def order_allowed(self,side,i=None):
-        if i in self.stagger:return False
+        if i in self.stagger or self.story_block(i):return False
         if self.points is None:return True
         self.points.reconcile(self.jobs)
         return self.points.can(side,i)
@@ -209,7 +217,7 @@ class Controller:
                     or self.side(i)!=side or b.roles.get(i)!=self.identities.get(i)
                     or i in self.hidden or i in self.busy or i in self.stagger
                     or i in inactive or i in withdrawing or i in self.retiring
-                    or not self.can_retreat(i) or distance(b.units[i],center)>radius):continue
+                    or self.story_block(i) or not self.can_retreat(i) or distance(b.units[i],center)>radius):continue
             result[i]=base
         return result
 
@@ -224,7 +232,7 @@ class Controller:
         return (*troops,*posts)
 
     def _cannot_attack(self,i,status):
-        return (i in self.retiring or i in self.stagger or i in self.hidden or i in self.controls
+        return (self.story_block(i) or i in self.retiring or i in self.stagger or i in self.hidden or i in self.controls
                 or i in getattr(self.sight,'inactive',()) or i in getattr(self.sight,'withdrawing',())
                 or i in status.get('retreat_speed',{}).get('owners',())
                 or any(k in status.get('retreat_preparing',{}) for k in (i,str(i)))
@@ -244,6 +252,7 @@ class Controller:
             self.b.refresh()
             self.refresh_sight()
         require(target in self.mass_attack_targets(side),'請選擇可見敵軍或敵方據點')
+        self.sync_story_control()
         selected=self.mass_attack_preview(center,radius,side,target)
         if isinstance(self.b,Bridge):
             now=combat_status(self.b)
@@ -283,6 +292,7 @@ class Controller:
         require(self.mass_enabled(side),'觀戰模式不可下令')
         require(base in FORTS and base in bases_for(self.b,side),'請選擇本方據點')
         require(base in self.retreat_sites(side),'目的地交戰中或已易手，請另選據點')
+        self.sync_story_control()
         selected=self.mass_preview(center,radius,side,base)
         require(selected,'圈內無可撤退的部隊')
         require(self.mass_allowed(side),'大撤退需要 3 軍令')
@@ -405,7 +415,7 @@ class Controller:
         if routed:
             self.states[i]='撤離中，結束突擊'
             return
-        if scripted and phase not in ('engage','hold'):
+        if self.story_block(i) or scripted and phase not in ('engage','hold'):
             # Invalid or interrupted authorisations cannot rewrite a story route.
             self.states[i]='劇情行軍'
             return
@@ -447,6 +457,9 @@ class Controller:
     def refresh_sight(self):
         self.sight=self.b.sight() if hasattr(self.b,'sight') else None
         if self.sight:
+            if three_way(self.b):
+                self.sight.rivals=rivals(self.b)
+                self.sight.relations=getattr(self.b,'relations',4)
             routed=set(self.retiring).union(getattr(self,'status',{}).get('retreat_speed',{}).get('owners',()))
             routed.update(int(k) for k,deadline in getattr(self,'status',{}).get('retreat_preparing',{}).items()
                           if deadline>self.frame)
@@ -651,7 +664,7 @@ class Controller:
             if self.news=='已傳達　'+self.last and self.last.startswith(shortname(i)+' '):
                 self.news=shortname(i)+' 的目標已離場'
     def enqueue(self,i,cmd,label,after=None,extras=None,wake=False,front=False,base=None):
-        if i in self.stagger:return
+        if i in self.stagger or self.story_block(i):return
         name=shortname(i)
         self.capture_checks.pop(i,None)
         self.marches.pop(i,None)
@@ -666,6 +679,9 @@ class Controller:
         b=self.b
         require(side in range(self.side_count) and (side!=2 or automatic)
                 and self.side(i)==side and i in army(side) and i in b.units,'該部隊已退場')
+        if not automatic or paid:self.sync_story_control()
+        reason=self.story_block(i)
+        require(not reason,reason)
         if kind in strategy_orders.KINDS:
             require(automatic==paid,'電腦施計必須支付策略點')
             if isinstance(b,Bridge):
@@ -674,6 +690,7 @@ class Controller:
                 require(self.token and state.get('token')==self.token and b.frame>=self.frame,
                         '等待戰場同步後再施計')
                 self.frame,self.status=b.frame,state
+                self.sync_story_control()
                 self.refresh_sight()
                 strategy_orders.sync(self)
                 self.update_points()
@@ -772,6 +789,7 @@ class Controller:
             self.points.reconcile(self.jobs)
             if billed:self.points.reserve(next(job for job in self.jobs if job[0]==i),(kind,target))
     def next_job(self):
+        self.sync_story_control()
         strategy_orders.discard_blocked(self)
         if not self.jobs:return
         b=self.b
@@ -803,7 +821,7 @@ class Controller:
         def blocked():return goal and not goal[2] and self.guarding(goal[0],side)
         def still_valid():
             nonlocal lost_route,deferred
-            if unsafe(self.status):return False
+            if self.story_block(i) or unsafe(self.status):return False
             if i in self.stagger or blocked() or observer_order():return False
             if not strategy_orders.hold_valid(self,ready):return False
             if total_attack and (self._cannot_attack(i,self.status) or
@@ -852,6 +870,7 @@ class Controller:
                         or three_way(b) and cmd[7] not in enemies_bases(b,side)))
                     and not (three_way(b) and cmd[3]==6 and cmd[7] not in bases_for(b,side)))
         def dispatchable():
+            if self.story_control and self.story_control.reason(b,i,force=True):return False
             if isinstance(b,Bridge):
                 current=combat_status(b)
                 if unsafe(current,handoff=True):return False
@@ -860,6 +879,9 @@ class Controller:
                         or side==1 and current.get('war',{}).get('mode')=='人機'):return False
             return still_valid()
         if not still_valid() or b.issue(i,cmd,text,extra,wake,check=dispatchable) is False:
+            if self.story_control and i in self.story_control.locks:
+                self.sync_story_control()
+                return
             if deferred:return
             self.jobs.popleft()
             same_owner=i in b.units and b.roles.get(i)==owner and i in army(side)
@@ -955,7 +977,7 @@ class Controller:
         b=self.b
         for i,parent in list(self.assignments.items()):
             def valid(i=i,parent=parent):
-                return (i not in self.stagger and parent not in self.hidden and
+                return (i not in self.stagger and not self.story_block(i) and parent not in self.hidden and
                         assigned_escort(b,i,parent))
             if not valid():continue
             label='護衛'+shortname(parent)
@@ -982,6 +1004,7 @@ class Controller:
             self.token=token
             self.restore_retreats()
             if self.used:self.save_retreats()
+        self.sync_story_control()
         self.update_points()
         self.refresh_sight()
         if getattr(b,'approaches',None):
@@ -1068,7 +1091,7 @@ class Controller:
     def script_attacker(self,i):
         # A story arrival can already have a protected objective or be under
         # direct control. Recheck during the final refresh as well.
-        if (not self.can_ambush(i) or self.guarding(i,self.side(i)) or i in self.retiring
+        if (self.story_block(i) or not self.can_ambush(i) or self.guarding(i,self.side(i)) or i in self.retiring
                 or (self.story and (i in self.story.assigned or i in self.story.actors))):return False
         if hasattr(self.b,'read'):
             from story_ai import players

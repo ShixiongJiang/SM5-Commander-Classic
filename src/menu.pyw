@@ -794,8 +794,13 @@ class Menu:
         current=getattr(self,'view',None)
         if current in ('地圖','列表'):self.order_view=current
         self.view=self.order_view
+    def story_lock(self):
+        # Selecting a named deputy changes the readout, never the issuing slot.
+        check=getattr(self.ai,'story_block',None)
+        return check(self.sel) if check and self.sel is not None else ''
     def assault_button(self):
         if strategy.observer(self) or self.sel in self.ai.stagger:return
+        if reason:=self.story_lock():return self.notify(reason)
         if self.ai.assault_ready(self.sel):
             self.choose('突擊')
         elif self.sel in self.ai.preparations or self.ai.plans.get(self.sel)==['突擊準備',None]:
@@ -940,6 +945,10 @@ class Menu:
         return f"駐防 +{r['guard_pct']:.1f}/{high}%　已蓄 {r['guard']//FPS}/{seconds}秒"
     def send(self):
         if self.kind in ('觀戰','軍情') or strategy.observer(self):return
+        # A story event may have started since the button was drawn. Group
+        # orders instead check each participant in the controller's preview.
+        if self.kind not in self.mass_orders and (reason:=self.story_lock()):
+            return self.notify(reason)
         if self.three_armies:
             if self.kind not in self.mass_orders and self.sel not in self.troops:return
             if self.kind in ('守城','攻城') and self.target not in self.site_choices():return
@@ -969,7 +978,8 @@ class Menu:
             self.tip_until=0
             self.choose('移動' if self.kind in schemes.PREPARATIONS else self.kind)
         else:
-            self.ai.order(self.sel,self.kind,self.target,self.side)
+            try:self.ai.order(self.sel,self.kind,self.target,self.side)
+            except Offline as e:return self.notify(str(e))
             self.tip_until=0
             self.target=None
         if hasattr(self,'tick_id'):self.dispatch_now()
@@ -1094,14 +1104,14 @@ class Menu:
         if enabled:self.handlers.append((x,y,x+w,y+h,lambda a,b:fn()))
         else:self.disabled_buttons.append((x,y,x+w,y+h))
 
-    def command_choices(self,post,ready,preparing,prep,required,available,locked):
+    def command_choices(self,post,ready,preparing,prep,required,available,locked,story=''):
         # Ten single-formation actions, one row for group orders, then
         # five full-width strategy buttons. Keep map/list selection intact.
         i=self.sel
         ai=self.ai
         role=self.game.roles.get(i)
         hide='解除隱藏' if ai.hiding(i) else '隱藏'
-        retreat='改撤退點' if i in ai.retiring else '撤退' if available else '傳達中'
+        retreat='改撤退點' if i in ai.retiring else '撤退' if available or story else '傳達中'
         active=post.get('surge_end',0)>ai.frame
         left=(post.get('surge_end',0)-ai.frame+FPS-1)//FPS
         charge=('突擊就緒' if ready else f'突{left}秒' if active else
@@ -1127,7 +1137,7 @@ class Menu:
             elif kind=='撤退':allowed=allowed and available
             fn=self.assault_button if kind=='突擊' else lambda z=kind:self.choose(z)
             self.action_row(403+55*(k%2),69+22*(k//2),52,20,title,fn,selected,allowed,
-                            tip=charge_hint if kind=='突擊' else '')
+                            tip=story or (charge_hint if kind=='突擊' else ''))
         for k,key in enumerate(('總攻','大撤退')):
             hint='進攻敵軍或據點' if k==0 else '撤往未交戰的本方據點'
             self.action_row(403+55*k,182,52,23,key,lambda z=key:self.choose(z),
@@ -1145,7 +1155,7 @@ class Menu:
             tip=''
             if self.mpos[0]>=403:
                 if i is None:tip='請先選擇武將'
-                elif locked:tip='受制期間無法施計'
+                elif locked:tip=story or '受制期間無法施計'
                 elif points<price*UNIT:tip=f'{key}需要 {price} 策略點'
                 elif key in schemes.PREPARATIONS:
                     tip=ai.status.get('trap_eligibility',{}).get(str(i),{}).get(key) or '原地準備 30 秒，受攻擊或離開即中斷'
@@ -1232,16 +1242,17 @@ class Menu:
             self.radar=panel_radar.prepare(self)
         mass=self.kind in self.mass_orders
         scheme=self.kind in schemes.ORDER_KINDS
-        orders_ready=affordable
+        story='' if watch else self.story_lock()
+        orders_ready=funds.can(self.side) if story and funds else affordable
         if scheme:
             cost=schemes.COSTS[self.kind]
             affordable=self.ai.strategy_points.available(self.side)>=cost*UNIT
             if self.kind in schemes.KINDS and self.target is not None and self.target not in self.scheme_targets():
                 self.target=self.feint_point=None
-                if affordable and self.sel not in self.ai.stagger:
+                if not story and affordable and self.sel not in self.ai.stagger:
                     self.notify('敵將已不在施計範圍內或已受制')
-            blocked=self.scheme_block(preview=True) if affordable else f'施計需要 {cost} 策略點'
-            if not affordable and (wait:=self.ai.strategy_points.wait(self.side,cost)):
+            blocked=story or (self.scheme_block(preview=True) if affordable else f'施計需要 {cost} 策略點')
+            if not story and not affordable and (wait:=self.ai.strategy_points.wait(self.side,cost)):
                 blocked+=f'　尚需 {wait} 秒'
         if self.kind in ('撤退','大撤退'):
             self.retreat_choices=self.retreat_bases
@@ -1304,7 +1315,7 @@ class Menu:
                 '火計準備限據點或森林，落石準備限高地或崖頂。各耗 2 策略點，威力與時長看智和個性。',
                 '原地準備 30 秒，移動、接戰或遭射擊台攻擊即中斷且不退點。就緒後可離開，敵入即發。',
                 f'落石最長 {ROCK_LIMIT} 秒，止步最長 {ROOT_LIMIT} 秒，敵將智越高越短。受控或混亂時無法受令。',
-                '暫停不回復。劇情命令免費，傳達前失效退還軍令。被識破仍耗策略點。',
+                '暫停不回復。劇情命令免費，執行時不受令。傳達前失效退還軍令，識破仍耗策略點。',
                 f'撤退準備 2～10 秒只守不攻。移速 +{speed_rules.RETREAT_RATE-1:.0%}，脫兔 +{speed_rules.HARE-1:.0%}。統越高，準備越快、減防越少。',
                 '主將體力 >60%，脫戰後在己方據點點「突擊準備」。部分武將可在野外準備。',
                 f'突擊出發即鬥志 +1、移速 +{speed_rules.RATE-1:.0%}。飛將 +{speed_rules.FLYING-1:.0%}，長驅滿 {speed_rules.LONG_DELAY} 秒後 +{speed_rules.LONG-1:.0%}。',
@@ -1394,10 +1405,10 @@ class Menu:
         preparing=self.sel in self.ai.preparations or self.ai.plans.get(self.sel)==['突擊準備',None]
         prep=min(required,max(0,(self.ai.frame-post['since'])//FPS)) if post.get('phase')=='prepare' else 0
         if watch or inspecting:self.watch_status(post,ready,preparing,prep,required,member)
-        locked=self.sel in self.ai.stagger
+        locked=bool(story) or self.sel in self.ai.stagger
         self.action_hint=''
         if not watch and not inspecting:
-            self.command_choices(post,ready,preparing,prep,required,available,locked)
+            self.command_choices(post,ready,preparing,prep,required,available,locked,story)
         focus=self.target if self.kind in self.unit_commands and self.target is not None else self.sel
         role=self.game.roles.get(focus)
         # The officer being read is independent of the order source and target.
@@ -1512,6 +1523,7 @@ class Menu:
                     elif i>=60 and i-60 in BASES:detail+='　攻擊'+BASES[i-60][:6]
                     else:detail+='　反攻友軍'
             self.text(141,371,detail,11,PURPLE,True)
+        elif story:self.text(141,371,story[:23],11,GOLD,True)
         elif detail:self.text(141,371,detail,11,RED if '發現' in detail and not detail.startswith('未') or '失效' in detail else TEAL)
         enabled=(self.kind in ('待機','隱藏','解除隱藏',*schemes.PREPARATIONS) or self.target is not None) and (self.sel in u or self.sel in self.ai.hidden)
         if self.three_armies and self.kind in ('攻城','守城') and self.target not in self.site_choices():enabled=False
@@ -1530,9 +1542,9 @@ class Menu:
         if member and self.kind=='軍情':
             label='請選軍令'
             enabled=False
-        if locked and not watch:label='受制中'
+        if locked and not watch:label='劇情中' if story else '受制中'
         if inspecting:self.btn(403,344,107,31,'返回軍令',lambda:self.choose('移動'),accent=True,size=15)
-        else:self.btn(403,344,107,31,label,self.send,accent=True,enabled=enabled and affordable and not watch and self.sel not in self.ai.stagger,size=13 if scheme else 15)
+        else:self.btn(403,344,107,31,label,self.send,accent=True,enabled=enabled and affordable and not watch and not locked,size=13 if scheme else 15)
         c.create_line(11,380,510,380,fill=LINE)
         status=self.tip if self.tip_until>time.monotonic() else self.ai.news
         fire=self.fire_event()
@@ -1555,7 +1567,8 @@ class Menu:
         if post and post.get('support') and self.kind in ('守點','守城','待機'):
             store,ramp,guards=post['support']
             state=' '.join(t for t,ok in [('鐵壁',store),('築壘',ramp<20),('死守',guards)] if ok)+' 生效'
-        if locked and not watch:state='受制中，無法下令'
+        if story:state=story[:14] if focus in self.ai.stagger else '劇情中，暫不受令'
+        elif locked and not watch:state='受制中，無法下令'
         elif self.kind in schemes.PREPARATIONS:state='在據點或森林設火' if self.kind=='火計準備' else '在高處布置落石'
         elif scheme:state={'挑釁':'追擊施計者','偽報':'前往指定地點','離間':'反攻友軍或據點'}[self.kind]
         elif trap and not watch:state=trap

@@ -7,6 +7,7 @@ from orders import Offline,army,bases_for
 from stratagems import COSTS,PREPARATIONS,FPS,RANGE,odds,reachable,valid_point
 from strategy_orders import targets
 from story_ai import reserved_adviser
+from story_control import story_locked
 from factions import cpu_side, opponents_of, hostile_army, enemies_bases, native_side, three_way
 
 
@@ -53,7 +54,8 @@ def prepare(c,commander,rows,stop,human,side,seen,available):
     enemy=enemies_bases(c.b,side)
     choices=[]
     for i,row in rows.items():
-        if (i not in army(side) or i in stop or i in human or i in c.manual or i in c.targets or i in c.assignments
+        if (i not in army(side) or i in stop or i in human or i in c.manual or story_locked(c,i)
+                or i in c.targets or i in c.assignments
                 or i in commander.blocked or i in commander.advancing or i in commander.preparing
                 or i in commander.charges.team or i in sc.escorts or i in c.b.scene.linked
                 or c.frame<commander.native.get(i,0)
@@ -113,7 +115,8 @@ def choose(c,commander,rows,stop,human,side=1):
     choices=[]
     adviser=reserved_adviser(c,side)
     for i,row in rows.items():
-        if (i not in army(side) or i in stop or i in human or i in c.manual or i in commander.preparing or i in commander.blocked
+        if (i not in army(side) or i in stop or i in human or i in c.manual or story_locked(c,i)
+                or i in commander.preparing or i in commander.blocked
                 or i in c.assaults or i in c.strategy_pending or i in c.plans or i in c.assignments
                 or i not in b.units or row['role']!=b.roles.get(i) or row['hp']<400
                 or not c.posture(i).get('general') or c.story and i in c.story.preparing):continue
@@ -193,6 +196,7 @@ def consider(c,commander,rows,stop,human):
     plan=choose(c,commander,rows,stop,human,side=side)
     if not plan:return False
     _,i,kind,goal=plan
+    if story_locked(c,i):return False
     try:
         c.order(i,kind,goal,side,automatic=True,paid=True)
     except Offline:return False

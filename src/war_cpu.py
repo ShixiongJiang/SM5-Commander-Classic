@@ -7,6 +7,8 @@ from factions import cpu_side, native_side, three_way, hostile_army, opponents_o
 from wall_assault import storm,garrison,next_guide
 from field_commander import Offensive
 from story_ai import reserved_adviser
+from story_control import story_locked
+from march_contact import chief, nearby, siege_contacts
 from order_notices import announce
 
 def commander_for(c,i):
@@ -22,7 +24,7 @@ def wallet(c,side):
 def local_attack(c,side,i,cmd,label,check,*,support=None):
     """A fresh target costs one. Returning to the original route is free."""
     def authorized():
-        return i in army(side) and cmd[1]==i and cmd[5] in hostile_army(c.b,side)
+        return i in army(side) and cmd[1]==i and not story_locked(c,i) and cmd[5] in hostile_army(c.b,side)
     if not authorized():return False
     points=wallet(c,side)
     commander=commander_for(c,i)
@@ -51,7 +53,7 @@ def assigned(c,i,role,side):
     # waypoint. Do not cancel a named attack, guard or script assignment.
     guards=c.status.get('guard_orders',{})
     story=getattr(c,'story',None)
-    return (i in c.manual or i in c.assignments or i in c.targets
+    return (i in c.manual or i in c.assignments or i in c.targets or story_locked(c,i)
             or i in guards or str(i) in guards or on_capture_march(c,i,role,side)
             or any(i in getattr(story,key,()) for key in ('armed','marching','preparing'))
             or c.frame<getattr(story,'assigned',{}).get(i,(None,0))[1])
@@ -73,12 +75,12 @@ def pursuit_orders(c,side,candidates,actions):
     The distance and standing-opponent checks are for selection only.
     Once accepted, this is the same enemy order that a player issues.
     """
-    from march_contact import chief, nearby
     sight=c.sight
     claimed={g[0] for i,g in c.targets.items() if g[2] and i in army(side)}
     fleeing=(sight.withdrawing & set(hostile_army(c.b,side)))-claimed
     if not fleeing:return
     for i in candidates:
+        if story_locked(c,i):continue
         src=chief(c,i)
         if not src:continue
         # Standing troops (including a garrison) have local priority until
@@ -239,6 +241,7 @@ def besiege(c):
     c.check_after=next_guide(c,tick)
     # An existing support order can outlive a change of command mode.
     if c.relief and respond(c,stop,due=False):return
+    stop.update(siege_contacts(c))
     storm(c,stop) or garrison(c,stop)
 
 def _field_turn(c,side,clock,rows,stop,rear,f):
@@ -317,7 +320,8 @@ def manage(c,folder):
                 if third:c.next_cpu=3-side
                 return
     rear={i for side in (0,*sides) if (i:=reserved_adviser(c,side)) is not None}
-    if storm(c,stop|rear) or garrison(c,stop|rear):return
+    siege_stop=stop|rear|siege_contacts(c)
+    if storm(c,siege_stop) or garrison(c,siege_stop):return
     if tick>f and f<getattr(c,'last_field_check',0):return
     c.last_field_check=f+12
     for side,clock,rows in turns:

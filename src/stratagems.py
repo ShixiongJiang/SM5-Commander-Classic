@@ -149,8 +149,12 @@ class Stratagems:
         return pending
 
     def step(self,frame,scene,groups,leaders,orders,confused,gates,ownership,paused=(),players=(),
-             concealed=(),withdrawals=(),draw=None,*,affiliations=None):
+             concealed=(),withdrawals=(),draw=None,*,affiliations=None,rivals=False):
         sides=affiliations or {}
+        def hostile(a,d):
+            # SM5's combat bucket 1 contains both red and yellow. They can
+            # cast on each other only during the script's rival phase.
+            return a.team!=d.team or (rivals and {sides.get(a.owner),sides.get(d.owner)}=={1,2})
         from balance import ratings,is_general
         from campaign import name
         from vision import Vision
@@ -167,13 +171,14 @@ class Stratagems:
             d=leaders.get(i)
             if r['kind']=='止步' and i>=60:
                 d=next((q for q in groups.values() if q.owner==i and q.count and q.team==r['team']),None)
-            if (not d or i in confused or i in players or not r['start']<=frame<r['end'] or
+            if (not d or i in confused or i in players or not r['start']<=frame<r['end']
+                    or (r.get('rival_cast') and not rivals) or
                     d.team!=r['team'] or i<60 and d.role!=r['role']):
                 self.active.pop(i)
                 continue
             if r['kind']=='挑釁':
                 a=leaders.get(r['source'])
-                if not eligible(a) or a.role!=r['source_role'] or a.team==d.team:self.active.pop(i)
+                if not eligible(a) or a.role!=r['source_role'] or not hostile(a,d):self.active.pop(i)
             elif r['kind']=='離間':
                 # Keep pursuing the same victim while it lives. Check the nearest
                 # actual squad of that formation, including when a base changes hands.
@@ -205,7 +210,7 @@ class Stratagems:
                              text=title+'，條件已變，未生效',success=False)
             if i in sides:self.notice['command_side']=sides[i]
             self.notices.append(self.notice)
-            if (not eligible(a) or not eligible(d) or a.team==d.team or
+            if (not eligible(a) or not eligible(d) or not hostile(a,d) or
                     (a.role,d.role)!=(req['source_role'],req['target_role'])):continue
             self.notice['side']=a.team
             if (i in paused or i in confused or j in confused or i in self.active or j in self.active
@@ -213,6 +218,7 @@ class Stratagems:
             if sight is None:
                 forts={b:sides.get(60+b,t) for b,t in ownership.items()}
                 sight=Vision.from_groups(scene,groups.values(),gates,withdrawals,affiliations=sides).add_bases(scene,forts)
+                sight.rivals=rivals
             if not (sight.observer(j,observer_side=sides.get(i,a.team)) if sides else sight.observer(j)):continue
             held={b for b,t in ownership.items() if sides.get(60+b,t)==sides.get(j,d.team)}
             if kind=='離間':
@@ -233,6 +239,7 @@ class Stratagems:
                 if v.owner in leaders:row['target_role']=leaders[v.owner].role
                 self.scan.pop(j,None)
             if j in sides:row['command_side']=sides[j]
+            if a.team==d.team:row['rival_cast']=True
             self.active[j]=row
             self.notice.update(text=title+f'成功，持續{seconds:g}秒',success=True)
         return self.active

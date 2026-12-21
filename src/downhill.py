@@ -140,6 +140,7 @@ class Downhill:
         self.raided={}
         self.crossings={}
         self.fighting={}
+        self.attacked=set()
         self.archer_grace={}
         self.forts={}
         self.last=None
@@ -148,6 +149,7 @@ class Downhill:
         # A sight sample on impact alone cannot work: all melee opponents
         # see in every direction. Remember the last unseen approach by squad.
         self.forts={}
+        self.attacked=set()
         if vision is None or (self.last is not None and (frame<self.last or frame-self.last>60)):
             self.tracks.clear()
             self.spotted.clear()
@@ -195,7 +197,9 @@ class Downhill:
                     if raided.get(site)==1-a.team:
                         busy[site]=(1-a.team,frame)
         battles=busy.copy()
-        attacked=set()
+        # Only a real incoming attack or raid puts an empty site under fire.
+        # Outgoing garrison shots and the raid grace timer are kept separate.
+        attacked=self.attacked
         defensive_fire=defaultdict(set)
         other_defenders=set()
         positions={}

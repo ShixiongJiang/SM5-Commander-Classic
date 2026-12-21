@@ -32,8 +32,8 @@ class March:
     token: str
     start: int
     contact: Encounter = None
-    released: tuple = ()
     defense: tuple = ()
+    arrived_at: int | None = None
 
     @property
     def site(self):
@@ -81,7 +81,11 @@ def native(b, i, march):
     if contact and contact.kind == 3:
         return kind == 3 and target == contact.target
     if contact:
-        return kind == 4 and row[129] == contact.target
+        # Native type 4 also covers non-base movement. A reused slot byte
+        # alone must never give this temporary march control of a new goal.
+        site = contact.target
+        return (kind == 4 and row[129] == site and b.scene.cells.get(row[133]) == site
+                and point(row, 32) == b.scene.forts[site])
     if march.site is not None:
         return (kind == 6 and row[129] == march.site
                 and b.scene.cells.get(row[133]) == march.site and point(row, 32) == march.goal)
@@ -119,6 +123,38 @@ def encounter(c, i, march, state, human):
         return
     forts = enemies_bases(b, side)
     current = march.contact
+    nearby_pursuit = None
+    candidates = []
+    for j in hostile_army(b, side):
+        if j in human or j not in b.units or withdrawing(c, state, j):
+            continue
+        d = chief(c, j)
+        if not d:
+            continue
+        identity = (j, d.team, d.role, d.slot)
+        same = current and current.identity == identity
+        if (not nearby(sight, src, d, CONTACT+1 if same else CONTACT)
+                or not c.visible(j, side)
+                or not sight.spotted(d.team, (d.x, d.z), d.y, observer_side=side)):
+            continue
+        gap = dist((src.x, src.z), (d.x, d.z))
+        if same:
+            # Origin drift limits the extra pursuit range. An enemy still
+            # in ordinary contact is a valid opponent even after circling.
+            if gap <= CONTACT:
+                return current
+            if dist(current.origin, (d.x, d.z)) <= LEASH:
+                nearby_pursuit = current
+        else:
+            # A previous contact may have returned after a retreat, a
+            # sight break or a closed gate. Check its current state above.
+            candidates.append((gap, j, identity, (d.x, d.z)))
+    if candidates:
+        _, j, identity, origin = min(candidates)
+        return Encounter(3, j, identity, origin)
+    if nearby_pursuit:
+        return nearby_pursuit
+    # Resume taking the base once the immediate officer threat has cleared.
     if current and current.kind == 4:
         return current if current.target in forts else None
     inside = b.scene.base_at(src.x*1000., src.z*1000.)
@@ -129,28 +165,9 @@ def encounter(c, i, march, state, human):
     for site in sorted(forts):
         for g in sight.units.get(60+site, ()):
             if (nearby(sight, src, g)
+                    and sight.spotted(g.team, (g.x, g.z), g.y, observer_side=side)
                     and b.scene.base_at(g.x*1000., g.z*1000.) == site):
                 return Encounter(4, site)
-    candidates = []
-    for j in hostile_army(b, side):
-        if j in human or j not in b.units or withdrawing(c, state, j):
-            continue
-        d = chief(c, j)
-        if not d:
-            continue
-        identity = (j, d.team, d.role, d.slot)
-        same = current and current.identity == identity
-        if not nearby(sight, src, d, CONTACT+1 if same else CONTACT) or not c.visible(j, side):
-            continue
-        if same:
-            # The local engagement cannot become an open-ended officer hunt.
-            if dist(current.origin, (d.x, d.z)) <= LEASH:
-                return current
-        elif identity != march.released:
-            candidates.append((dist((src.x, src.z), (d.x, d.z)), j, identity, (d.x, d.z)))
-    if candidates:
-        _, j, identity, origin = min(candidates)
-        return Encounter(3, j, identity, origin)
 
 
 def eligible(c, i, march, state):
@@ -173,6 +190,30 @@ def defense_end(b, i, march):
             return 'arrived'
     elif dist((x, z), (march.goal[0]+.5, march.goal[1]+.5)) <= 1.25:
         return 'arrived'
+
+
+def siege_contacts(c):
+    """Reserve the current encounter before automatic wall orders run."""
+    if not getattr(c, 'marches', None) or not c.token:
+        return set()
+    b, state = c.b, c.status
+    human = players(b)
+    fresh = (c.sight and human is not None and state.get('token') == c.token
+             and abs(b.frame - state.get('frame', -FPS)) <= FPS)
+    reserved = set()
+    for i, march in c.marches.items():
+        if (march.token and march.token != c.token or human and i in human
+                or not eligible(c, i, march, state)):
+            continue
+        # update() runs later in this tick. Give a first encounter the same
+        # priority as an attack already in progress, including its return
+        # to the paid route. An uneventful approach can still use ladders.
+        if not march.contact and (not fresh or defense_end(b, i, march)
+                                  or not encounter(c, i, march, state, human)):
+            continue
+        if b.frame < march.start + FPS or native(b, i, march) is not False:
+            reserved.add(i)
+    return reserved
 
 
 def update(c, status):
@@ -204,9 +245,17 @@ def update(c, status):
             continue
         next_contact = None if end else encounter(c, i, march, c.status, human)
         if next_contact == old:
-            if end or (not old and not march.defense and
-                       dist(b.units[i], (march.goal[0]+.5, march.goal[1]+.5)) <= 1.25):
+            if end:
                 del c.marches[i]
+            elif old is None and not march.defense:
+                # The engine snaps the waypoint. Keep checking through the
+                # last stride without delaying movement or holding a new order.
+                if dist(b.units[i], (march.goal[0]+.5, march.goal[1]+.5)) > 1.25:
+                    march.arrived_at = None
+                elif march.arrived_at is None:
+                    march.arrived_at = b.frame
+                elif b.frame - march.arrived_at >= FPS:
+                    del c.marches[i]
             continue
         if end == 'lost':
             # Never keep a temporary pursuit or issue guard on a lost fort.
@@ -240,7 +289,7 @@ def update(c, status):
             # c.targets, spend a second point or announce a second command.
             if b.issue(i, cmd, shortname(i)+' '+label, check=confirm) is not False:
                 march.start = b.frame
-                march.released = old.identity if old else ()
+                march.arrived_at = None
                 march.contact = next_contact
                 c.states[i] = label
                 if end:

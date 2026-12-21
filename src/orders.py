@@ -5,7 +5,7 @@ from scenario import attack,guard,capture,waypoint,hold,escort
 from math import hypot, isfinite
 from collections import deque
 from dataclasses import dataclass
-from factions import native_side, tactical_side, hostile_army, own_bases, three_way
+from factions import native_side, tactical_side, hostile_army, own_bases, three_way, rivalry
 YELLOW={}
 ALLIES={}
 ENEMIES={}
@@ -186,6 +186,7 @@ class Bridge(Game):
         # Orientation for the original player arrow, from the same pose as x,z.
         self.player_yaw=struct.unpack_from('<f',buf,36)[0]
         self.relations=ints(self.read(self.roster-0x2b8+24,4) or pack(0))[0]
+        self.rivals=rivalry(self.scene,getattr(getattr(self,'channel',None),'completed',None))
         for i in [0,*self.scene.roster]:
             offset=248*i
             x,height,y=struct.unpack_from('<3f',buf,offset)

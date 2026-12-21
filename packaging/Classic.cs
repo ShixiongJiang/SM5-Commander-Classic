@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("SM5 Commander Classic")]
 [assembly: AssemblyProduct("SM5 Commander Classic")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 internal static class Classic
 {
@@ -133,11 +133,79 @@ internal static class Classic
             }
             Verify(temp, true);
             Check(temp);
-            Directory.Move(temp, home);
+            // After the child check exits, a transient Windows file handle
+            // can still prevent the final directory rename. Never merge with
+            // an existing installation or retry unrelated filesystem errors.
+            for (int attempt = 0; ; attempt++) {
+                try { Directory.Move(temp, home); break; }
+                catch (IOException ex) {
+                    int code = ex.HResult & 65535;
+                    if ((code != 5 && code != 32 && code != 33) ||
+                        attempt >= 12 || Directory.Exists(home)) throw;
+                }
+                catch (UnauthorizedAccessException) {
+                    if (attempt >= 12 || Directory.Exists(home)) throw;
+                }
+                Thread.Sleep(200);
+            }
         } finally {
             // Only this launch's unpublished, randomly named staging folder.
             if (Directory.Exists(temp) && (File.GetAttributes(temp) & FileAttributes.ReparsePoint) == 0)
                 Directory.Delete(temp, true);
+        }
+    }
+
+    // Accept only known 1.1.0 sources and the two newly introduced modules.
+    // Validate the whole installation before replacing any file. A retry can
+    // finish an interrupted upgrade because each file has its own checksum.
+    static void Upgrade(string home)
+    {
+        if ((File.GetAttributes(home) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(Path.Combine(home, "src")) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Use a regular CommanderClassic folder.");
+        var known = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        using (var reader = new StreamReader(Resource("upgrade.sha256"), Encoding.UTF8)) {
+            string line;
+            while ((line = reader.ReadLine()) != null)
+                known.Add(line.Substring(65), line.Substring(0,64));
+        }
+        var updates = new List<string>();
+        foreach (var item in Files) {
+            string name = item.Key;
+            if (name.StartsWith("Deployments/") || name.StartsWith("docs/") ||
+                name == "more-models.on" || name == "README.md") continue;
+            string path = Path.Combine(home, name);
+            bool exists = File.Exists(path);
+            string current = exists ? Hash(path) : null;
+            if (current == item.Value) continue;
+            string prior;
+            bool added = name == "src/story_control.py" || name == "src/story_cases.py";
+            if (exists ? (!known.TryGetValue(name, out prior) || prior != current ||
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                : (!added || Directory.Exists(path)))
+                throw new InvalidDataException("文件不同，未覆盖。Existing files preserved.\n" + path);
+            updates.Add(name);
+        }
+        if (updates.Count == 0) return;
+        if (Process.GetProcessesByName("SM5_WIN").Length > 0)
+            throw new InvalidOperationException("请先关闭游戏。Close SM5 before updating.");
+        string backup = Path.Combine(home, "Classic-1.1.0-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(backup);
+        using (var data = Resource("classic.zip"))
+        using (var zip = new ZipArchive(data, ZipArchiveMode.Read)) {
+            foreach (string name in updates) {
+                string dest = Path.Combine(home, name);
+                string saved = Path.Combine(backup, Path.GetFileName(name));
+                string staged = saved + ".new";
+                using (var input = zip.GetEntry(name).Open())
+                using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write))
+                    input.CopyTo(output);
+                if (Hash(staged) != Files[name]) throw new InvalidDataException("Invalid update " + name);
+                if (known.ContainsKey(name)) {
+                    if (Hash(dest) != known[name]) throw new IOException("Changed during update " + name);
+                    File.Replace(staged, dest, saved);
+                } else File.Move(staged, dest);
+            }
         }
     }
 
@@ -148,7 +216,7 @@ internal static class Classic
             throw new InvalidDataException("游戏版本不符。Select the supported Traditional Chinese PC edition.");
         string home = Path.Combine(game, "CommanderClassic");
         if (Directory.Exists(home)) {
-            Verify(home, false);
+            Upgrade(home);
             if (quiet) Check(home);
         } else {
             Install(home);
