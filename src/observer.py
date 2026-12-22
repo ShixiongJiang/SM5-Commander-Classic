@@ -1,56 +1,15 @@
 """Player targeting options. Do not change damage, native attack locks or orders."""
 import ctypes as ct
-from math import hypot
+from typing import NamedTuple
 from struct import unpack_from
 from battledata import Region,query,Z,pack
 from orders import writebytes
 from combat import ptr
-from balance import SUPPORT_HEIGHT,is_officer,soldier_count
-from charge_guard import CONTACTS,WINDUP,valid,word
-from vision import clear_path,gate_limit
 
-ALLY_RADIUS=2500  # 2.5 map squares
-REPLY_FRAMES=180  # three battle seconds
-
-def supported(grid,gates,position,groups,unavailable):
-    """A reachable ally must be present. Ignore dormant units, crews and convoys."""
-    x,y,z=position
-    if (gates is None or not grid or not 0<x<96000 or not 0<z<96000
-            or not -20000<y<40000):return False
-    start=x/1000,z/1000
-    for q in groups.values():
-        if (q.team or q.owner<2 or q.owner in unavailable or not q.count
-                or q.kind in (21,22,23,24) or q.count==1 and q.leader and not q.hp
-                or abs(q.y-y)>SUPPORT_HEIGHT or abs(q.x-x)>ALLY_RADIUS or abs(q.z-z)>ALLY_RADIUS
-                or not (is_officer(q) or soldier_count(q))):continue
-        distance=hypot(q.x-x,q.z-z)
-        if distance>ALLY_RADIUS:continue
-        end=q.x/1000,q.z/1000
-        if gate_limit(grid,gates,start,end)==1. and clear_path(grid,*start,*end,distance/1000):
-            return True
-    return False
-
-def player_contacts(field,rows):
-    """Read the player's two per-swing contact masks. A miss grants no retaliation."""
-    read=field.g.read
-    actor=field.a-0x5e0
-    body=read(actor,0x150)
-    if (not body or len(body)!=0x150 or word(body,0)!=0x71fa64 or not body[8]&1
-            or word(body,0x38)&0xffff or body[0xe8]&0x20 or word(body,0x14c)!=0x7b5898+0x7c):
-        return
-    motion,swing=word(body,0x58),word(body,0x34)
-    if not (320<=motion<512 and motion!=WINDUP and valid(swing)):return
-    record=read(swing,0x74)
-    if (not record or len(record)!=0x74 or word(record,0x70)!=actor
-            or read(actor+0x34,4)!=body[0x34:0x38]):return
-    mask=0
-    for off in CONTACTS:
-        mask|=int.from_bytes(record[off:off+19],'little')
-    hit=0
-    for slot,q,_,_,_ in rows:
-        if q.team==1 and slot and mask&(1<<slot):
-            hit|=1<<slot
-    return (swing,motion,body[4:8]),hit
+class PlayerTarget(NamedTuple):
+    pair:tuple
+    stamp:bytes
+    position:tuple
 
 class Observer:
     def __init__(self,field,target="ignore"):
@@ -61,37 +20,35 @@ class Observer:
         self.owned=False
         self.binding=None
         self.active=False
-        self.frame=-1
-        self.reply_until=0
-        self.contact=None
-        self.prefer_allies=False
 
-    def sample(self,frame,sg,groups,rows,gates,unavailable):
-        # SM5 has one search flag for the player's formation. During retaliation
-        # all nearby enemies can choose the player. No enemy is forced to do so.
-        if frame<self.frame:
-            self.reply_until=0
-            self.contact=None
-        self.frame=frame
-        self.prefer_allies=False
+    def npc_target(self):
+        """Read P1 as an opponent only. Never insert slot zero in the NPC ledger."""
+        if self.target!='npc':return
+        f=self.field
         pair=self.proxy()
         if pair is None:return
         owner,slot=pair
-        group=0x5020+616*slot
-        side=word(sg,0x2b8+248*owner+40)
-        if ((side and not (self.field.scene.index==200 and side==2))
-                or sg[group+80]&7 or not word(sg,group+16)&1):
-            self.contact=None
-            return
-        contact=player_contacts(self.field,rows)
-        if contact:
-            key,hit=contact
-            previous=self.contact[1] if self.contact and self.contact[0]==key else 0
-            if hit&~previous:self.reply_until=frame+REPLY_FRAMES
-        self.contact=contact
-        if frame>=self.reply_until:
-            self.prefer_allies=supported(self.field.scene.grid,gates,unpack_from('<3f',sg,group),
-                                         groups,unavailable|{owner})
+        # P1's physical body is separate from the NPC pool. The native
+        # decision record at slot zero exists solely as a target handle.
+        body=self.g.read(f.a-0x5e0,0x150)
+        if (not body or len(body)!=0x150 or body[:4]!=pack(0x71fa64)
+                or not body[8]&1 or body[0x38:0x3a]!=bytes(2) or body[0xe8]&0x20
+                or body[0x14c:0x150]!=pack(0x7b5898+0x7c)):return
+        maximum,hp=unpack_from('<ff',body,0x100)
+        x,y,z=unpack_from('<3f',body,20)
+        if not (0<hp<=maximum<=20000 and 0<x<96000 and 0<z<96000 and -20000<y<40000):return
+        unit=f.p+0x2b8+248*owner
+        team=self.g.read(unit+40,4)
+        if team!=pack(0):return  # A neutral story proxy is not an enemy.
+        flags=self.g.read(unit+68,1)
+        state=self.g.read(self.base+144*owner+122,1)
+        if not flags or flags[0]&15 or not state or state[0]&2:return
+        group=f.p+0x5020+616*slot
+        active=self.g.read(group+16,4)
+        status=self.g.read(group+80,1)
+        if not active or not active[0]&1 or not status or status[0]&7:return
+        if not self.valid(pair):return
+        return PlayerTarget(pair,body[4:8]+body[12:16],(x,y,z))
 
     def proxy(self):
         data=self.g.read(0x7b5898+0x98,8)
@@ -124,9 +81,8 @@ class Observer:
                     and region.type==0x20000 and region.protect==4)
 
     def update(self,restore=False):
-        if not restore:
-            restore=(self.target=='normal' or
-                     self.target=='allies' and (not self.prefer_allies or self.frame!=self.field.last))
+        # Only the explicit ignore mode may set the global search flag.
+        if self.target!='ignore':restore=True
         if restore and not self.owned:
             self.active=False
             return False

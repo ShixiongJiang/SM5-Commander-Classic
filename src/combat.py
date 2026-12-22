@@ -752,14 +752,21 @@ class Field:
         prior,self.decisions=self.decisions,{}
         travel,self.horse_travel=self.horse_travel,{}
         root=self.ai-0x2d00
-        if (not self.good() or ptr(self.g,0x75d498)!=root or
-            self.g.read(0x7b5898+0x98,8)!=pack(0,0)):return
+        if not self.good() or ptr(self.g,0x75d498)!=root:return
+        standard_player=self.g.read(0x7b5898+0x98,8)==pack(0,0)
+        if not standard_player and getattr(self,'target_priority',None) is None:return
         # Damage and orders can take a frame or two to resolve in crowds.
         # Timestamp the actual NPC snapshot, retaining the same-frame
         # identity, motion, action and target rechecks before any change.
         decision_frame=ptr(self.g,self.clock) if self.war and ab is not None and gates is not None else None
         actors=self.g.read(root+0xfb40,150*144)
         if not actors or len(actors)!=150*144:return
+        if not standard_player:
+            # Only the validated opponent selector supports a replaced native
+            # officer slot. Keep all unrelated cadence and horse checks intact.
+            if decision_frame is not None and 0<=decision_frame-frame<=CONTACT_GAP:
+                self.contact_idle.step(self,decision_frame,groups,cmd,rows,actors,ab,gates,player_only=True)
+            return
         links=self.combat.front[1]
         for slot,row,k,ident,_ in rows:
             q=groups[row.slot]
@@ -1446,8 +1453,6 @@ class Field:
             # Use the same closed outer doors for pursuit and local attack
             # selection without changing the movement or story route.
             contact_gates=None if restore else siege_gates(self.scene,self.g.read,self.p,gates)
-            if not restore and getattr(self,'target_priority',None) is not None:
-                self.target_priority.sample(frame,sg,groups,rows,contact_gates,paused|self.postures.passing.keys())
             releases={} if restore else self.withdraw_contacts.update(frame,moving,leaders,
                 withdrawing,self.march.objectives,paused|effects.keys()|controls.keys()|
                 self.postures.passing.keys(),self.postures.report,scene=self.scene,gates=contact_gates)

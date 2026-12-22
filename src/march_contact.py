@@ -4,12 +4,12 @@ from math import dist
 from struct import unpack_from
 
 from campaign import ROLES
-from factions import enemies_bases, hostile_army, native_side, own_bases
+from factions import enemies_bases, hostile_army, native_side, opponents_of, own_bases
 from orders import Offline, attack, capture, guard, hold, waypoint, shortname, validpoint
 from retreat_speed import point
 from story_ai import players
 from stratagems import FPS
-from vision import clear_path
+from vision import Scout, clear_path
 
 
 CONTACT = 2.5  # map squares, measured from the marching chief
@@ -115,6 +115,72 @@ def withdrawing(c, state, j):
             or str(j) in state.get('retreat_preparing', {}))
 
 
+def player_chief(b, side):
+    """Read the single live P1 formation as a local target, never as an AI unit."""
+    from player_company import active_owner
+    from struct import pack
+    if 0 not in opponents_of(b, side) or 0 not in b.units:
+        return
+    owner = active_owner(b)
+    if owner is None or owner == 1 or b.read(0x7b5898+0x190,4) != pack('<I',80):
+        return
+    p = b.roster - 0x2b8
+    pair = b.read(0x7b5898+0x98,8)
+    if not pair or len(pair) != 8:
+        return
+    who, slot = unpack_from('<II',pair)
+    # Scenario 200 can make the player a neutral proxy. Never infer a
+    # hostile relationship from the marker on the command panel.
+    if who != owner or slot >= 300 or b.read(b.roster+248*owner+40,4) != bytes(4):
+        return
+    row = b.read(p+0x5020+616*slot,81)
+    flags = b.read(p-0x34fa0+144*owner+120,4)
+    if (not row or len(row) != 81 or row[80]&7 or not flags or len(flags) != 4
+            or not flags[0]&1 or flags[2]&2
+            or unpack_from('<4I',row,16) != (1,1,slot,0)
+            or unpack_from('<2I',row,36) != (1,1)
+            or unpack_from('<2I',row,48) != (465,0)
+            or not 0 < unpack_from('<I',row,56)[0] <= 1000
+            or unpack_from('<I',row,68)[0] != owner
+            or b.read(p+0x32200+12,20) != pack('<5I',0,0,slot,0,465)
+            or b.read(0x7b5898+0x98,8) != pair):
+        return
+    x, y, z = unpack_from('<3f',row)
+    if 0 < x < 96000 and 0 < z < 96000 and -20000 < y < 40000:
+        return Scout(slot, owner, 0, x/1000, z/1000, y/1000, 0., 465)
+
+
+@dataclass(frozen=True)
+class PlayerEncounterCheck:
+    """Only a fresh, incidental contact may use SM5's attack-player order."""
+    source: int
+    contact: Encounter
+    confirm: object
+
+    def __call__(self):
+        return self.confirm()
+
+    def accepts(self, b, unit, side, order):
+        d = player_chief(b, side)
+        return (d is not None and self.source == unit and unit != d.owner
+                and self.contact.kind == 3 and self.contact.target == d.owner
+                and self.contact.identity == (d.owner, d.team, d.role, d.slot)
+                and order == attack(unit, d.owner))
+
+
+def opponents(c, side, state, human):
+    for j in hostile_army(c.b, side):
+        if j in human or j not in c.b.units or withdrawing(c, state, j):
+            continue
+        d = chief(c, j)
+        if d:
+            yield d
+    if state.get('player_target') == 'npc':
+        d = player_chief(c.b, side)
+        if d and d.owner in human and d.owner not in c.hidden:
+            yield d
+
+
 def encounter(c, i, march, state, human):
     """An ordered column engages locally, never through a shut gate or cliff."""
     b, sight, side = c.b, c.sight, march.side
@@ -125,16 +191,12 @@ def encounter(c, i, march, state, human):
     current = march.contact
     nearby_pursuit = None
     candidates = []
-    for j in hostile_army(b, side):
-        if j in human or j not in b.units or withdrawing(c, state, j):
-            continue
-        d = chief(c, j)
-        if not d:
-            continue
+    for d in opponents(c, side, state, human):
+        j = d.owner
         identity = (j, d.team, d.role, d.slot)
         same = current and current.identity == identity
         if (not nearby(sight, src, d, CONTACT+1 if same else CONTACT)
-                or not c.visible(j, side)
+                or j not in human and not c.visible(j, side)
                 or not sight.spotted(d.team, (d.x, d.z), d.y, observer_side=side)):
             continue
         gap = dist((src.x, src.z), (d.x, d.z))
@@ -150,7 +212,14 @@ def encounter(c, i, march, state, human):
             # sight break or a closed gate. Check its current state above.
             candidates.append((gap, j, identity, (d.x, d.z)))
     if candidates:
-        _, j, identity, origin = min(candidates)
+        best = min(candidates)
+        # A stable split between marching columns, even when P1 occupies
+        # slot zero. Never break an existing contact or bias a closer unit.
+        if state.get('player_target') == 'npc' and any(
+                gap == best[0] and j in human for gap,j,_,_ in candidates):
+            ties = sorted(row for row in candidates if row[0] == best[0])
+            best = ties[i % len(ties)]
+        _, j, identity, origin = best
         return Encounter(3, j, identity, origin)
     if nearby_pursuit:
         return nearby_pursuit
@@ -270,7 +339,7 @@ def update(c, status):
             cmd, label = capture(i, site), '沿途攻'+b.scene.bases[site]
         else:
             enemy = next_contact.target
-            cmd, label = attack(i, enemy), '沿途迎擊'+shortname(enemy)
+            cmd, label = attack(i, enemy), '沿途迎擊'+('主角' if enemy in human else shortname(enemy))
 
         def confirm():
             c.refresh_sight()
@@ -287,7 +356,10 @@ def update(c, status):
         try:
             # This is completion of the original paid order. Never replace
             # c.targets, spend a second point or announce a second command.
-            if b.issue(i, cmd, shortname(i)+' '+label, check=confirm) is not False:
+            check = confirm
+            if next_contact and next_contact.kind == 3 and next_contact.target in human:
+                check = PlayerEncounterCheck(i, next_contact, confirm)
+            if b.issue(i, cmd, shortname(i)+' '+label, check=check) is not False:
                 march.start = b.frame
                 march.arrived_at = None
                 march.contact = next_contact

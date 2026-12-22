@@ -82,14 +82,14 @@ def actor(field, row, npc, body, source, *, observing=False):
         return x, y, z
 
 
-def contact(grid, gates, pos, target, reach):
+def contact(grid, gates, pos, target, reach, *, ranged=False):
     if not pos or not target or gates is None or not grid:
         return False
     x, _, z = pos
     a, _, b = target
     start, end = (x/1000, z/1000), (a/1000, b/1000)
     gap = dist(pos, target)
-    return (0 < gap <= min(800, reach)
+    return (0 < gap <= (reach if ranged else min(800, reach))
             and gate_limit(grid, gates, start, end) == 1.
             and clear_path(grid, *start, *end, gap/1000))
 
@@ -157,6 +157,45 @@ def nearby_opponent(field,cmd,live,actors,ab,gates,pool,row,pos,npc,taunt,order)
     return None,False
 
 
+def attack_range(row):
+    return min(row[1].reach, OFFICER_RANGE) if officer_row(row) else row[1].reach
+
+
+def local_candidate(field, cmd, live, actors, ab, gates, source, pos, player, ranged):
+    """Rank a free attacker's reachable opponents. Zero refers to P1's AI record.
+
+    A tie between P1 and a regular actor is left to SM5. Slot zero must
+    never win a tie just because of the order of the native actor array.
+    """
+    reach = attack_range(source)
+    grid = field.scene.grid
+    if not contact(grid, gates, pos, player.position, reach, ranged=ranged):
+        return
+    best = dist(pos, player.position)
+    choice = 0
+    alternative = False
+    for j, row in live.items():
+        q = row[1]
+        if (q.team != 0 or q.owner == player.pair[0] or q.owner in cmd.withdrawing
+                or q.owner in field.concealed):
+            continue
+        npc = actors[j*144:j*144+144]
+        if abs(POSITION.unpack_from(npc)[0]-pos[0]) > (best if alternative else reach):
+            continue
+        dest = actor(field, row, npc, ab[j*728:j*728+728], False)
+        if not dest:continue
+        gap = dist(pos, dest)
+        if (alternative and gap>best) or not contact(grid, gates, pos, dest, reach, ranged=ranged):
+            continue
+        alternative = True
+        if gap < best:
+            choice, best = j, gap
+        elif gap == best and choice == 0:
+            choice = -1
+    # Native selection is sufficient when only one target is available.
+    return choice if alternative else None
+
+
 class ContactIdle:
     def __init__(self):
         self.clear()
@@ -167,11 +206,49 @@ class ContactIdle:
         self.next_retry = {}
         self.next_hint = {}
         self.report = {}
+        self.last_choice = {}
+        self.comparison = None
 
-    def step(self, field, frame, groups, cmd, rows, actors, ab, gates):
+    def consider(self, field, frame, live, actors, ab, gates, cmd, row, pos, npc, player, ranged):
+        # A new, free decision only. Never replace an active personal lock,
+        # forced action, queued attack, named pursuit or scripted objective.
+        slot,q,_,ident,_ = row
+        if (q.team!=1 or q.owner in cmd.controls or word(npc,72)
+                or not stationary(npc,officer_row(row))):
+            return False
+        order = order_key(field.march.march_orders.get(q.owner))
+        if order and order[0]==3:return False
+        j = local_candidate(field,cmd,live,actors,ab,gates,row,pos,player,ranged)
+        if j is None:return False
+        if j < 0:return True
+        pool=field.ai-0x2d00+ACTORS
+        cache=word(npc,76)
+        if cache:
+            previous,rem=divmod(cache-pool,144)
+            if rem or previous==j or previous and previous not in live:return True
+        # Leave the engine time to accept or reject the recommendation.
+        other=live[j] if j else None
+        key=(ident,j,other[3] if other else player.stamp)
+        last=self.last_choice.get(slot)
+        if last and last[0]==key and 0<=frame-last[1]<SCAN_DELAY:return True
+        self.pending=(row,other,npc,frame,None,True,order)
+        self.comparison=player
+        try:
+            if field.write('idle_candidate',slot,npc[76:80],U.pack(pool+144*j)):
+                self.last_choice[slot]=(key,frame)
+                totals=field.tempo_totals
+                totals['npc_candidates']=totals.get('npc_candidates',0)+1
+        finally:
+            self.pending=self.comparison=None
+        return True
+
+    def step(self, field, frame, groups, cmd, rows, actors, ab, gates, *, player_only=False):
         previous, self.watches = self.watches, {}
         pool = field.ai - 0x2d00 + ACTORS
         live = {r[0]:r for r in rows}
+        targeter=getattr(field,'target_priority',None)
+        player=targeter.npc_target() if targeter and any(r[1].team==1 for r in rows) else None
+        if player_only and player is None:return
         incoming = {}
         for j, other in live.items():
             if not 0<j<150:continue
@@ -185,7 +262,8 @@ class ContactIdle:
             q=groups[row[1].slot]
             control=cmd.controls.get(q.owner) if melee and isinstance(cmd.controls,dict) else None
             taunt=control if control and control.get('kind')=='挑釁' else None
-            if (q.team not in (0,1) or troop_type(row[3][2]) in RANGED or q.slot in field.skills.shield
+            ranged = troop_type(row[3][2]) in RANGED
+            if (q.team not in (0,1) or (ranged and not player) or q.slot in field.skills.shield
                     or q.slot in field.combat.braced or field.skills.report.get(q.slot,{}).get('phase')
                     or ignoring_combat(field,q.owner,melee) or q.owner in cmd.withdrawing or cmd.locked(q)
                     or q.owner in cmd.controls and not taunt or q.owner in cmd.no_attack
@@ -193,6 +271,9 @@ class ContactIdle:
                 continue
             pos = actor(field, row, npc, ab[728*slot:728*(slot+1)], True, observing=True)
             if not pos:continue
+            if player and self.consider(field,frame,live,actors,ab,gates,cmd,row,pos,npc,player,ranged):
+                continue
+            if player_only or ranged:continue
             primary,cache=LINK.unpack_from(npc,72)
             hint=False
             order=None
@@ -282,19 +363,32 @@ class ContactIdle:
         read = field.g.read
         if hint!=candidate:return
         if hint:
-            if (not melee or old!=before[76:80] or not 1<=other[0]<150
-                    or new!=U.pack(root+ACTORS+144*other[0])):return
+            if self.comparison is None and (not melee or other is None):return
+            if other is not None and not 1<=other[0]<150:return
+            j=other[0] if other else 0
+            if old!=before[76:80] or new!=U.pack(root+ACTORS+144*j):return
         elif new!=U.pack(1) or old!=before[116:120] or not 2<=word(old,0)<=24:return
         secondary=read(0x7b5898+0x190,4)
         if (slot != source[0] or not field.good()
                 or read(0x75d498, 4) != U.pack(root) or read(field.clock, 4) != U.pack(frame)
-                or read(0x7b5898+0x98, 8) != bytes(8)
+                or (self.comparison is None and read(0x7b5898+0x98, 8) != bytes(8))
                 or not secondary or len(secondary)!=4 or secondary == U.pack(source[1].owner)):
             return
         gates = read_gates(field.scene, read, field.p)
         gates = siege_gates(field.scene, read, field.p, gates)
+        player=self.comparison
+        ranged=troop_type(source[3][2]) in RANGED
+        if player:
+            if (not hint or source[1].team!=1 or word(before,72)
+                    or source[1].owner==player.pair[0]
+                    or field.target_priority.npc_target()!=player):
+                return
         positions = []
         for row in (other, source):
+            if row is None:
+                if not player:return
+                positions.append(player.position)
+                continue
             i, q, k, ident, _ = row
             if not field.actor_ok(i,q,ident) or (not k and is_officer(q) and not field.officer_ok(q)):
                 return
@@ -310,14 +404,15 @@ class ContactIdle:
             # A target breaking its own lock (1) is still attackable.
             # Concealment (2) blocks both directions. The selector has
             # already excluded retreating troops except explicit pursuits.
-            forbidden=2 if melee and i!=slot else 3
+            forbidden=2 if (melee or player) and i!=slot else 3
             if (not order or len(order) != 36 or word(order,0) != q.owner
                     or not order[32] & 1 or order[34] & forbidden):
                 return
             body = read(field.a + 728*i, 728)
             addr = root + ACTORS + 144*i
             npc = read(addr, 144)
-            if i != slot and not melee and before[72:80]==bytes(8):
+            if i==slot and player and word(order,20)==3:return
+            if i != slot and not melee and not player and before[72:80]==bytes(8):
                 if (not npc or npc[72:80]!=target_lock
                         or read(field.ai+176*source[1].slot+136,4)!=U.pack(field.ai+176*q.slot)):
                     return
@@ -326,6 +421,11 @@ class ContactIdle:
                               or (hint or not melee) and npc[76:80]!=before[76:80]):
                 return
             positions.append(actor(field, row, npc, body, i == slot))
-        reach = min(source[1].reach, OFFICER_RANGE) if melee else source[1].reach
-        if contact(field.scene.grid, gates, positions[1], positions[0], reach):
+        reach = attack_range(source)
+        if player and other and (not all(positions) or
+                dist(positions[1],positions[0])>=dist(positions[1],player.position)):return
+        if player and (read(field.clock,4)!=U.pack(frame)
+                       or not contact(field.scene.grid,gates,positions[1],player.position,reach,ranged=ranged)):
+            return
+        if contact(field.scene.grid, gates, positions[1], positions[0], reach, ranged=ranged):
             return addr + (76 if hint else 116)

@@ -6,13 +6,13 @@ from typing import NamedTuple
 from mod_paths import MOD
 
 FILE=MOD/'player-options.json'
-TARGETS=('normal','allies','ignore')
+TARGETS=('normal','npc','ignore')
 
 class Options(NamedTuple):
     target:str
     damage:bool
 
-DEFAULT=Options('allies',True)
+DEFAULT=Options('npc',True)
 
 def load():
     try:
@@ -21,6 +21,7 @@ def load():
         return DEFAULT
     if not isinstance(data,dict):return DEFAULT
     target=data.get('target')
+    if target=='allies':target='npc'  # Previous releases used this middle option.
     damage=data.get('damage')
     return Options(target if target in TARGETS else DEFAULT.target,
                    damage if type(damage) is bool else DEFAULT.damage)

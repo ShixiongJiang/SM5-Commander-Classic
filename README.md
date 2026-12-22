@@ -2,14 +2,15 @@
 
 《真·三國無雙 5》繁体中文 PC 版的战场指挥模组。包含 45 个剧本、战前编辑器、F6 军令面板、计策、武将个性和战报。电脑使用经典版的规则指挥逻辑，无需模型或 GPU 推理。
 
-**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.2/SM5-Commander-Classic.exe)**
+**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.3/SM5-Commander-Classic.exe)**
 
 [English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
 
-**经典版 1.1.2**
+**经典版 1.1.3**
 
+- 「視同一般武將」让敌人在近战和行军接敌时按距离、通路和视野选择目标。主角靠近友军后仍可被选中，击中敌人后也没有额外的锁定时间。原「優先友軍」设置自动转为此模式。
 - 打开「戰前編輯 → 玩家部隊」，可给主角添加士兵、普通副将或具名副将。保存剧本后重新启动游戏。部队随行作战，在友方据点按正常规则补兵。
-- 在「玩家部隊 → 主角設定」分别选择敌军锁定方式和主角是否受伤。经典版默认「優先友軍」和「正常受傷」。选择后自动保存，下一场单人战斗起对所有剧本生效，随军仍正常受伤。
+- 在「玩家部隊 → 主角設定」分别选择敌军锁定方式和主角是否受伤。经典版默认「視同一般武將」和「正常受傷」。选择后自动保存，下一场单人战斗起对所有剧本生效，随军仍正常受伤。
 
 - 官渡 208 调整双方兵力和粮道效果。曹军夺取乌巢触发剧情时获得 400 士气。
 - 樊城 231 的水攻按累计驻守时间计算。敌将进入北口或我方武将全部离开时暂停计时，重新控制后续计。
@@ -29,7 +30,7 @@
 | 没有保留下载的 EXE | 双击 `Play.cmd` |
 | 异常退出后还原 | 关闭游戏，双击 `Restore.cmd`，等待完成提示 |
 
-**從 1.1.0 或 1.1.1 更新**　先關閉遊戲與舊啟動器。雙擊 1.1.2 即可更新原版程式檔，保留已編輯的劇本和存檔。若曾改過程式碼，請先備份，啟動器不會覆蓋已修改的程式。
+**從 1.1.0、1.1.1 或 1.1.2 更新**　先關閉遊戲與舊啟動器。雙擊 1.1.3 即可更新原版程式檔，保留已編輯的劇本和存檔。若曾改過程式碼，請先備份，啟動器不會覆蓋已修改的程式。
 
 **已有 1.0 版**　请先退出旧版并完成还原。新版使用单独的 `CommanderClassic` 文件夹，保留旧版 `CommanderMod`，不会自动迁移个人编辑。不要同时运行两个版本。
 
@@ -51,13 +52,13 @@
 
 ## English setup
 
-In v1.1.2, open **戰前編輯 → 玩家部隊** to attach soldiers and regular or named deputies to the player. Save your scenario and relaunch. They follow you, fight and take damage normally. Friendly bases share their regular reinforcement quota with your troops. Avoid selecting a deputy or a hero flagged by the editor as your playable character.
+In v1.1.3, open **戰前編輯 → 玩家部隊** to attach soldiers and regular or named deputies to the player. Save your scenario and relaunch. They follow you, fight and take damage normally. Friendly bases share their regular reinforcement quota with your troops. Avoid selecting a deputy or a hero flagged by the editor as your playable character.
 
-Open **主角設定** in the same tab to set enemy targeting and player damage separately. Choices save immediately for all scenarios starting with your next single-player battle. Classic defaults to normal damage and enemies preferring nearby allies. Enemies can target you when alone or for three seconds after you hit one. You can also allow normal targeting, have enemies skip you when acquiring targets, or enable protection for your character alone.
+Open **主角設定** in the same tab to set enemy targeting and player damage separately. Choices save immediately for all scenarios starting with your next single-player battle. Classic defaults to normal damage and **視同一般武將**. Each enemy compares nearby reachable opponents from its own position. Marching enemies apply the same sight, contact and pursuit rules to you as to allied officers. The game keeps active locks and explicit orders. The old ally preference automatically migrates to this mode. You can also choose original targeting or have enemies skip you during target searches.
 
 Guandu 208 has revised deployments and awards Cao Cao up to 400 morale for taking Wuchao. At Fan Castle 231, losing control of the north exit pauses progress toward the flood. The update also improves gate combat, retreat routing, base recovery and the timing of charges and traps.
 
-**[Download the Windows EXE](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.2/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
+**[Download the Windows EXE](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.3/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
 
 1. Close the game and back up your saves. You need a writable installation of the supported Traditional Chinese PC edition.
 2. Double-click **SM5-Commander-Classic.exe**. Choose **SM5_WIN.exe** the first time, or put the download next to it for automatic detection.
@@ -65,7 +66,7 @@ Guandu 208 has revised deployments and awards Cao Cao up to 400 morale for takin
 
 **F6** commands your army. **F7** inspects the opposing army in single-player. **F8** toggles the movement boost. The classic rule-based commander runs locally. The interface and reports use Traditional Chinese.
 
-**Updating from 1.1.0 or 1.1.1**  Close the game and the old launcher, then run the new EXE. It updates recognized program files and preserves edited deployments and saves. It stops if the program files have been customized.
+**Updating from 1.1.0, 1.1.1 or 1.1.2**  Close the game and the old launcher, then run the new EXE. It updates recognized program files and preserves edited deployments and saves. It stops if the program files have been customized.
 
 In the installed **CommanderClassic** folder, **Editor.cmd** opens the pre-battle editor and **Play.cmd** launches the game. Both use the bundled runtime. The launcher stores the game folder in `%LOCALAPPDATA%\SM5-Commander-Classic\game.txt`. Version 1.0 installations in `CommanderMod` stay separate. Restore the old version before using this one. Personal edits are not copied automatically.
 

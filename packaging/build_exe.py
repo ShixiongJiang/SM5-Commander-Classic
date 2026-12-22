@@ -102,11 +102,11 @@ def build(out):
             for name, data in runtime_files(out, temp):
                 add('runtime/' + name, data)
         hashes.write_text(''.join(f'{h} {p}\n' for p, h in seen.items()), encoding='utf8')
-        # 1.1.1 lists its shipped sources. The 1.1.0 manifest supplies the
-        # earlier hashes only for files that differed between those releases.
+        # 1.1.1 lists all of its shipped sources. Other manifests list
+        # only sources added or changed relative to that release.
         upgrade = temp / 'upgrade.sha256'
         with upgrade.open('w', encoding='utf8') as dest:
-            for version in ('1.1.0', '1.1.1'):
+            for version in ('1.1.0', '1.1.1', '1.1.2'):
                 manifest = HERE / f'upgrade-{version}.sha256'
                 for line in manifest.read_text(encoding='utf8').splitlines():
                     digest, name = line.split(' ', 1)

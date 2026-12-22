@@ -193,7 +193,8 @@ class Bridge(Game):
         # A playable officer can replace a native row. Only treat a verified
         # human as the marker at zero, never as a second commandable general.
         human=0
-        if 0 in getattr(self.scene,'linked',{}).values():
+        flags0=struct.unpack_from('<I',buf,68)[0]
+        if 0 in getattr(self.scene,'linked',{}).values() or not flags0 or flags0&7:
             from player_company import active_owner
             human=active_owner(self) or 0
             if human:self.player_yaw=struct.unpack_from('<f',buf,248*human+36)[0]
@@ -267,7 +268,13 @@ class Bridge(Game):
         if issuer is None or issuer!=native_side(unit):return False
         if check is not None and not check():return False
         require(len(order)==12 and order[0:2]==[220,unit])
-        if unit in ALLIES or (issuer in (1,2) and check is not None):
+        from march_contact import PlayerEncounterCheck
+        if isinstance(check,PlayerEncounterCheck):
+            # P1 stays outside manual target menus. This exception is only
+            # for an incidental meeting on the original, paid march.
+            if (issuer not in (1,2) or unit not in self.units or wall or extra is not None or unhide
+                    or not check.accepts(self,unit,issuer,order)):return False
+        elif unit in ALLIES or (issuer in (1,2) and check is not None):
             # Enemy player orders must be revalidated by the controller after refresh.
             if order[3] in (3,7) and order[4]==1:
                 side=issuer

@@ -57,16 +57,11 @@ def publish(state):
     except OSError:pass
 
 def combat_tick(field,observer,now):
-    # Always-ignore must persist across a failed combat sample. Conditional
-    # priority requires a fresh observation and releases on a missed sample.
-    conditional=observer.target=='allies'
-    if not conditional:observer.update()
+    observer.update()
     if now<getattr(field,'retry_after',0.):return None
     try:
         state=field.tick(True)
-        if conditional:observer.update()
     except Exception:
-        if conditional:observer.update(restore=True)
         if now>=getattr(field,'error_report',0.):
             log('Combat update paused. '+traceback.format_exc())
             field.error_report=now+15.
@@ -207,7 +202,7 @@ def main():
                     previous=None
                 timing=BattleTiming()
                 observer=Observer(field,player_options.load().target)
-                if observer.target=='allies':field.target_priority=observer
+                if observer.target=='npc':field.target_priority=observer
                 log('Combat enabled for '+str(g.pid)+' at '+hex(link[0]))
             sampled=time.monotonic()
             state=combat_tick(field,observer,now)
@@ -226,6 +221,7 @@ def main():
                     field.reported_spirit=True
                     log('Removed opening spirit rolls '+str(state['random_spirit_removed']))
                 state['observer']=observer.active
+                state['player_target']=observer.target
                 state['balance_version']='native-musou'
                 state['spirit_ceiling']=NEUTRAL_SPIRIT
                 state['scenario_spirit']=SCRIPT_SPIRIT

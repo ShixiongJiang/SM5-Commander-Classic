@@ -18,7 +18,7 @@ import time
 DARK='#101f24';GOLD='#e7c686';TEXT='#faf3df';SOFT='#a3bab9';TEAL='#80d5bf';RED='#f78e73'
 PANE='#20333a';LINE='#375057';SEL='#35534c'
 WIDTH,HEIGHT=764,464
-PLAYER_TARGETS={'normal':'敵軍正常鎖定','allies':'優先友軍','ignore':'略過玩家'}
+PLAYER_TARGETS={'normal':'原版鎖定','npc':'視同一般武將','ignore':'略過玩家'}
 PLAYER_DAMAGE={True:'正常受傷',False:'免傷'}
 # Presentation order only. Existing deployments use the original preset indices.
 PICKER_ROWS=((0,13,5),(2,3,15),(1,12,4),(7,8,6,9))
@@ -681,7 +681,7 @@ class Editor:
             self.btn(32+234*j,139,227,40,label,lambda k=key:self.set_player_option(target=k),
                      selected=key==opt.target,size=15)
         detail={'normal':'敵軍依照原版規則選擇目標，也可主動追擊玩家。',
-                'allies':'玩家周圍 2.5 格內有友軍時，敵軍優先攻擊友軍。玩家落單或命中敵軍後 3 秒內，敵軍恢復正常鎖定。',
+                'npc':'敵軍選擇附近目標時，對玩家和其他武將採用相同的距離規則，不會優先鎖定或刻意避開玩家。',
                 'ignore':'敵軍搜尋目標時略過玩家。波及玩家的攻擊仍依下方設定結算。'}
         h.text(32,206,detail[opt.target],13,TEXT)
         h.box(14,243,733,127,'#15282d',LINE)

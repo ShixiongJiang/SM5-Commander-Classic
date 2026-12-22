@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("SM5 Commander Classic")]
 [assembly: AssemblyProduct("SM5 Commander Classic")]
-[assembly: AssemblyVersion("1.1.2.0")]
-[assembly: AssemblyFileVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.1.3.0")]
+[assembly: AssemblyFileVersion("1.1.3.0")]
 
 internal static class Classic
 {
@@ -155,7 +155,7 @@ internal static class Classic
         }
     }
 
-    // Accept released 1.1.0 and 1.1.1 sources, including partially upgraded
+    // Accept 1.1.0 through 1.1.2 sources, including partially upgraded
     // installations. Hash and path must match the same manifest entry.
     // Validate the whole installation before replacing any file. A retry can
     // finish an interrupted upgrade because each file has its own checksum.
@@ -191,7 +191,7 @@ internal static class Classic
         if (updates.Count == 0) return;
         if (Process.GetProcessesByName("SM5_WIN").Length > 0)
             throw new InvalidOperationException("请先关闭游戏。Close SM5 before updating.");
-        string backup = Path.Combine(home, "Classic-before-1.1.2-" + Guid.NewGuid().ToString("N"));
+        string backup = Path.Combine(home, "Classic-before-1.1.3-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backup);
         using (var data = Resource("classic.zip"))
         using (var zip = new ZipArchive(data, ZipArchiveMode.Read)) {
