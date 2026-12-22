@@ -114,7 +114,9 @@ def prepare(sc,p,sg,ai,model,terrain,gates=b''):
             # Before the physical ring is published use only the slots
             # already guaranteed by the launch budget.
             room=3
-        remaining=remaining[:room]
+        # The player's own resupply reserve has priority over optional patrols.
+        reserved=sum(v==0 for v in getattr(sc,'linked',{}).values())
+        remaining=remaining[:max(0,room-reserved)]
     for k,v in enumerate(remaining):
         field(0x35664+4*((first+k)%24),pack(v))
     field(0x356cc,pack(len(remaining)))
@@ -366,7 +368,8 @@ def prepare_reserves(sc,p,sg,ai):
     edits=[]
     take=0
     slots=extension_slots(sc)
-    for i in sorted(sc.extra):
+    followers=getattr(sc,'linked',{})
+    for i in sorted(sc.extra,key=lambda i:(followers.get(i)!=0,i)):
         b=owner(i)
         n=sc.extra[i][2]
         check(i in slots and 1<=n<=10,'invalid editor slot')

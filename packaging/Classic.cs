@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("SM5 Commander Classic")]
 [assembly: AssemblyProduct("SM5 Commander Classic")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]
 
 internal static class Classic
 {
@@ -155,7 +155,8 @@ internal static class Classic
         }
     }
 
-    // Accept only known 1.1.0 sources and the two newly introduced modules.
+    // Accept released 1.1.0 and 1.1.1 sources, including partially upgraded
+    // installations. Hash and path must match the same manifest entry.
     // Validate the whole installation before replacing any file. A retry can
     // finish an interrupted upgrade because each file has its own checksum.
     static void Upgrade(string home)
@@ -163,13 +164,13 @@ internal static class Classic
         if ((File.GetAttributes(home) & FileAttributes.ReparsePoint) != 0 ||
             (File.GetAttributes(Path.Combine(home, "src")) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Use a regular CommanderClassic folder.");
-        var known = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(StringComparer.Ordinal);
         using (var reader = new StreamReader(Resource("upgrade.sha256"), Encoding.UTF8)) {
             string line;
             while ((line = reader.ReadLine()) != null)
-                known.Add(line.Substring(65), line.Substring(0,64));
+                known.Add(line);
         }
-        var updates = new List<string>();
+        var updates = new Dictionary<string,string>();
         foreach (var item in Files) {
             string name = item.Key;
             if (name.StartsWith("Deployments/") || name.StartsWith("docs/") ||
@@ -178,31 +179,37 @@ internal static class Classic
             bool exists = File.Exists(path);
             string current = exists ? Hash(path) : null;
             if (current == item.Value) continue;
-            string prior;
-            bool added = name == "src/story_control.py" || name == "src/story_cases.py";
-            if (exists ? (!known.TryGetValue(name, out prior) || prior != current ||
+            bool added = name == "src/story_control.py" || name == "src/story_cases.py" ||
+                         name == "src/guandu_pressure.py" || name == "src/player_company.py" ||
+                         name == "src/player_options.py";
+            if (exists ? (!known.Contains(current + " " + name) ||
                 (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 : (!added || Directory.Exists(path)))
                 throw new InvalidDataException("文件不同，未覆盖。Existing files preserved.\n" + path);
-            updates.Add(name);
+            updates.Add(name, current);
         }
         if (updates.Count == 0) return;
         if (Process.GetProcessesByName("SM5_WIN").Length > 0)
             throw new InvalidOperationException("请先关闭游戏。Close SM5 before updating.");
-        string backup = Path.Combine(home, "Classic-1.1.0-" + Guid.NewGuid().ToString("N"));
+        string backup = Path.Combine(home, "Classic-before-1.1.2-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backup);
         using (var data = Resource("classic.zip"))
         using (var zip = new ZipArchive(data, ZipArchiveMode.Read)) {
-            foreach (string name in updates) {
-                string dest = Path.Combine(home, name);
-                string saved = Path.Combine(backup, Path.GetFileName(name));
-                string staged = saved + ".new";
+            // Verify every replacement before touching any existing source.
+            foreach (string name in updates.Keys) {
+                string staged = Path.Combine(backup, Path.GetFileName(name)) + ".new";
                 using (var input = zip.GetEntry(name).Open())
                 using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write))
                     input.CopyTo(output);
                 if (Hash(staged) != Files[name]) throw new InvalidDataException("Invalid update " + name);
-                if (known.ContainsKey(name)) {
-                    if (Hash(dest) != known[name]) throw new IOException("Changed during update " + name);
+            }
+            foreach (string name in updates.Keys) {
+                string dest = Path.Combine(home, name);
+                string saved = Path.Combine(backup, Path.GetFileName(name));
+                string staged = saved + ".new";
+                if (updates[name] != null) {
+                    if ((File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0 ||
+                        Hash(dest) != updates[name]) throw new IOException("Changed during update " + name);
                     File.Replace(staged, dest, saved);
                 } else File.Move(staged, dest);
             }

@@ -4,6 +4,7 @@ import battle_cpu
 from base_capture import CaptureLimits
 from rest import LONGDAN_LIMIT,RELIEF_LIMIT
 from observer import Observer
+import player_options
 from independent import Installer
 from siege import Siege
 from own_models import OwnModels
@@ -56,16 +57,18 @@ def publish(state):
     except OSError:pass
 
 def combat_tick(field,observer,now):
-    # Observer mode must keep running even if another subsystem misses a
-    # sample. Keep the existing field, HP ledgers and deployments intact.
-    if observer.update():
-        log('Player excluded from enemy targeting in '+field.scene.title)
+    # Always-ignore must persist across a failed combat sample. Conditional
+    # priority requires a fresh observation and releases on a missed sample.
+    conditional=observer.target=='allies'
+    if not conditional:observer.update()
     if now<getattr(field,'retry_after',0.):return None
     try:
         state=field.tick(True)
+        if conditional:observer.update()
     except Exception:
+        if conditional:observer.update(restore=True)
         if now>=getattr(field,'error_report',0.):
-            log('Combat update paused. Observer remains active. '+traceback.format_exc())
+            log('Combat update paused. '+traceback.format_exc())
             field.error_report=now+15.
         field.retry_after=now+1.
         return None
@@ -203,7 +206,8 @@ def main():
                         field.removed_spirit=removed
                     previous=None
                 timing=BattleTiming()
-                observer=Observer(field)
+                observer=Observer(field,player_options.load().target)
+                if observer.target=='allies':field.target_priority=observer
                 log('Combat enabled for '+str(g.pid)+' at '+hex(link[0]))
             sampled=time.monotonic()
             state=combat_tick(field,observer,now)

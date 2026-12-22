@@ -3,7 +3,7 @@ from collections import Counter,deque
 from math import hypot,isfinite,pi
 import struct
 from campaign import read_record,split
-from balance import is_general
+from balance import is_general,ratings
 from base_capture import TOWER
 from deployment import PRESETS,SIZES
 from independent import FOLLOWER_HP,group,owner,word,live
@@ -322,11 +322,44 @@ def point(buf,b=0):
     x,z=struct.unpack_from('<f4xf',buf,b)
     if 0<x<96000 and 0<z<96000:return x/1000,z/1000
 
-def contested_posts(sc,sg,groups,posts,ab=None):
+@dataclass(frozen=True)
+class PlayerPost:
+    unit:int
+    role:int
+    pos:tuple
+    site:int|None
+
+def player_post(field,sg):
+    """Read the human's body, independently of the camera and escort positions."""
+    # Slot zero is the editor's player marker. When the selected hero takes
+    # a native officer's place, SM5 can bind 465 to another owner and group.
+    player=0x7b5898
+    raw=field.g.read(player+0x8c,20)
+    if not raw or len(raw)!=20:return
+    role,_,_,unit,j=struct.unpack('<5I',raw)
+    if role>=41 or unit>=36 or j>=300:return
+    a,b=owner(unit),group(j)
+    side=word(sg,a+40)
+    # In the custom Yellow Turbans stage the command-pad proxy is neutral.
+    # Its field escorts and their bases remain on the coalition side.
+    if (side and not (field.scene.index==200 and side==2) or
+            word(sg,a+32)!=unit or word(sg,a+48)!=465 or
+            word(sg,b+24)!=j or word(sg,b+48)!=465 or word(sg,b+68)!=unit):return
+    body=field.g.read(field.a-0x5e0,0x150)
+    if (not body or len(body)!=0x150 or word(body,0)!=0x71fa64 or
+            not body[8]&1 or word(body,0x14c)!=player+0x7c):return
+    maximum,hp=struct.unpack_from('<ff',body,0x100)
+    x,z=struct.unpack_from('<f4xf',body,20)
+    if 0<hp<=maximum<=20000 and 0<x<96000 and 0<z<96000:
+        return PlayerPost(unit,role,(x/1000,z/1000),field.scene.base_at(x,z))
+
+def contested_posts(sc,sg,groups,posts,ab=None,player=None):
     """Restrict only occupied base footprints, independently of doors and combat."""
     teams={p.site:p.team for p in posts}
     contested=set()
     residents={}
+    if player and teams.get(player.site)==1:
+        contested.add(player.site)
     for q in groups.values():
         # A named subordinate can contest a base independently. Generic
         # deputies, captains, ordinary soldiers and dead leaders cannot.
@@ -444,6 +477,8 @@ class SupplyField:
         self.muted={}
         self.pending=None
         self.report={}
+        self.player_units=frozenset(i for i,parent in getattr(scene,'linked',{}).items()
+                                    if parent==0 and 2<=i<60)
 
     def switch(self,field,sg,i,restore=False):
         """Only change the stock recruitment permission. Never alter garrisons."""
@@ -542,17 +577,19 @@ class SupplyField:
         self.waves[j]=w
         return w
 
-    def dispatch(self,field,frame,sg,tg,groups,leaders,posts,paused,ab=None):
+    def dispatch(self,field,frame,sg,tg,groups,leaders,posts,paused,ab=None,player=None):
         sc=field.scene
         # Recheck the full footprint at departure only. Existing physical
         # waves remain in play, and a cleared post recovers its usual reach.
-        restricted=contested_posts(sc,sg,groups,posts,ab)
+        restricted=contested_posts(sc,sg,groups,posts,ab,player)
         choices=[]
         busy={w.owner for w in self.waves.values()}
         stock={p.site:recruits(QUOTAS[p.size-1],p.zhi) for p in posts}
         self.routes.heads={}
         for i,q in leaders.items():
             if i in paused or i in busy or not q.leader or not q.hp:continue
+            escort=i in self.player_units
+            if escort and (not player or q.team or player.unit in paused):continue
             link=binding(sc,field.p,sg,i)
             if not link or not available(sg,i,link) or q.slot!=link[-1][0]:continue
             head=point(sg,group(q.slot))
@@ -563,7 +600,12 @@ class SupplyField:
             if terminal and not idle_slot(sg,tg,field.p,i,ids[-1]):continue
             for post in posts:
                 if post.team!=q.team:continue
-                if post.site in restricted and i not in restricted[post.site]:continue
+                if post.site in restricted:
+                    # An escort can be several tiles behind its commander.
+                    # Only the human crossing the footprint qualifies the unit.
+                    if escort:
+                        if player.site!=post.site:continue
+                    elif i not in restricted[post.site]:continue
                 buckets={}
                 for sub,k in enumerate(regular):
                     d=group(k)
@@ -577,7 +619,7 @@ class SupplyField:
                         if not terminal or k not in groups or not word(sg,d+16)&1:continue
                         dest=point(sg,d)
                     if not dest:continue
-                    self.routes.heads[k]=head
+                    self.routes.heads[k]=player.pos if escort else head
                     distance=self.routes.distance(post,Force(k,q.team,*dest,need))
                     if distance is None:continue
                     # One physical group can supply several same-type squads
@@ -719,6 +761,15 @@ class SupplyField:
         for i in range(2,36):
             if sg[owner(i)+71]&4:self.switch(field,sg,i)
         held={i:t for i,t in ownership.items() if not sg[owner(i+60)+68]&15}
+        player=player_post(field,sg) if self.player_units else None
+        if player and player.unit not in paused and held.get(player.site)==0:
+            # Preserve the independent highest resident 智 and 魅, including
+            # any higher value already supplied by an allied general.
+            _,_,zhi,mei=ratings(player.role)
+            key=0,player.site
+            intel,charm=dict(intel or {}),dict(charm or {})
+            intel[key]=max(zhi,intel.get(key,0))
+            charm[key]=max(mei,charm.get(key,0))
         self.charm=charm or {}
         last=self.last if self.last is not None else max(0,frame-1)
         self.last=frame
@@ -728,7 +779,7 @@ class SupplyField:
         sources=self.routes.update(gates,held,intel,self.charm)
         self.physical(field,frame,sg,tg,ab,leaders,paused,held,gates)
         if sources and due:
-            self.dispatch(field,frame,sg,tg,groups,leaders,sources,paused,ab)
+            self.dispatch(field,frame,sg,tg,groups,leaders,sources,paused,ab,player)
         stations={str(p.site):dict(team=p.team,zhi=p.zhi,mei=p.mei,
                    quota=recruits(QUOTAS[p.size-1],p.zhi),extension=round(100*reach_bonus(p.zhi),1),
                    speed=round(speed_factor(p.mei),3)) for p in sources}

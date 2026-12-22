@@ -5,6 +5,7 @@ from combat import battle,ptr
 from orders import log,LEGACY,writebytes
 from observer import Observer
 from charge_player import _Exact
+import player_options
 from player_guard import PlayerGuard
 
 # The human has a separate table before the 150 regular actor slots.
@@ -88,6 +89,9 @@ class Player:
         self.report=tuple(round(v,2) for v in SPEED.unpack(new))
         return True
 
+def guard_for(player):
+    return None if player_options.load().damage else PlayerGuard(player)
+
 def run():
     singleton=function(k,'CreateMutexW',P,P,w.BOOL,w.LPCWSTR)
     mutex=singleton(None,False,'Local\\SM5CommanderPlayerMobility_v1')
@@ -110,19 +114,19 @@ def run():
             # game allocation on every idle poll of an unchanged speed triple.
             now=time.monotonic()
             if (player and not off and now<recheck and down==pressed and
-                    (not enabled or player.unchanged()) and guard.intact()):
+                    (not enabled or player.unchanged()) and (guard is None or guard.intact())):
                 time.sleep(.04)
                 continue
             recheck=now+.4
             link=None if off else battle(g)
             if player and (link!=(player.p,player.a) or g.scene is not player.scene):
-                guard.restore()
+                if guard is not None:guard.restore()
                 player.update(False)
                 player=guard=None
             if link:
                 if not player:
                     player=Player(g,link)
-                    guard=PlayerGuard(player)
+                    guard=guard_for(player)
                     reported=False
                     enabled=True
                     pressed=down
@@ -130,13 +134,13 @@ def run():
                 pressed=down
                 if player.update(enabled):
                     log('Player movement '+('fast' if enabled else 'normal')+' '+str(player.report))
-                if guard.update() and not reported:
+                if guard is not None and guard.update() and not reported:
                     log('Player attack protection active in '+str(g.scene.index))
                     reported=True
             time.sleep(.04 if player else .4)
     finally:
         if player and iswindow(g.win):
-            guard.restore()
+            if guard is not None:guard.restore()
             player.update(False)
         g.release()
 

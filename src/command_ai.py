@@ -53,6 +53,8 @@ class Controller:
         self.capture_checks={}
         self.marches={}
         self.assignments=dict(getattr(getattr(b,'scene',None),'escorts',{}))
+        self.player_followers=tuple(i for i,parent in self.assignments.items() if parent==0)
+        self.player_review=0
         self.hidden={}
         self.busy=set()
         self.stagger={}
@@ -140,6 +142,7 @@ class Controller:
             self.points.tick(self.frame,commander_leadership(self.b),tuple(map(len,owned)),
                              self.token if self.frame else None,bonuses=bonuses)
     def story_block(self,i):
+        if i in getattr(self,'player_followers',()):return '玩家部隊自動隨行作戰'
         guard=getattr(self,'story_control',None)
         return guard.reason(self.b,i) if guard else ''
     def sync_story_control(self):
@@ -980,6 +983,19 @@ class Controller:
     def deploy_escort(self):
         b=self.b
         for i,parent in list(self.assignments.items()):
+            if parent==0:
+                from player_company import player_target
+                who=player_target(b,i)
+                if who is None:continue
+                def eligible(i=i,who=who):
+                    return (i not in self.stagger and i not in self.controls and i not in self.busy
+                            and i not in self.retiring and i in army(0) and player_target(b,i)==who)
+                if not eligible():continue
+                if b.issue(i,escort(i,who),shortname(i)+' 護衛主角',None,False,check=eligible) is not False:
+                    self.assignments.pop(i)
+                    self.states[i]='護衛主角'
+                    self.player_review=self.frame+300
+                break
             def valid(i=i,parent=parent):
                 return (i not in self.stagger and not self.story_block(i) and parent not in self.hidden and
                         assigned_escort(b,i,parent))
@@ -1087,6 +1103,9 @@ class Controller:
             if hasattr(b,'frame') and frame==0:
                 self.news='開戰即傳達　'+self.jobs[0][2]
             else:self.next_job()
+        if getattr(self,'player_followers',()):
+            from player_company import resume
+            resume(self)
         if self.assignments and frame>0 and not b.pending and not self.jobs and not self.inflight:
             self.deploy_escort()
         if self.capture_checks:capture_recheck.update(self,combat_status)

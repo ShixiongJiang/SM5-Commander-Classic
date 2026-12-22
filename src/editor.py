@@ -10,6 +10,7 @@ from balance import deputy,STANDARD_HP,STANDARD_ATTACK
 from deployment import saved_plans,body_pool,NATIVE_SLOTS,BODY_IDS,WALLS,OWN_LIMIT,last_space
 from personality import SIGNATURES,LABELS,TIER,description
 import adviser_ui
+import player_options
 from functools import lru_cache
 from copy import deepcopy
 from math import ceil
@@ -17,6 +18,8 @@ import time
 DARK='#101f24';GOLD='#e7c686';TEXT='#faf3df';SOFT='#a3bab9';TEAL='#80d5bf';RED='#f78e73'
 PANE='#20333a';LINE='#375057';SEL='#35534c'
 WIDTH,HEIGHT=764,464
+PLAYER_TARGETS={'normal':'敵軍正常鎖定','allies':'優先友軍','ignore':'略過玩家'}
+PLAYER_DAMAGE={True:'正常受傷',False:'免傷'}
 # Presentation order only. Existing deployments use the original preset indices.
 PICKER_ROWS=((0,13,5),(2,3,15),(1,12,4),(7,8,6,9))
 PICKER_ORDER=tuple(k for section in PICKER_ROWS for k in section)
@@ -51,6 +54,11 @@ def army_totals(plan):
         counts[0]+=sum(role in ROLES for role in row[12::2])
         counts[1]+=soldier_total(row)
         counts[2]+=sum(role in DEPUTY_NAMES for role in row[12::2])
+    # The player is selected later. Only count the actual additional retinue.
+    for role,_,count in plan.player:
+        totals[0][0]+=int(role in ROLES)
+        totals[0][1]+=count
+        totals[0][2]+=int(role in DEPUTY_NAMES)
     return tuple(map(tuple,totals))
 
 class Editor:
@@ -102,7 +110,12 @@ class Editor:
     @plan.setter
     def plan(self,value):
         from advisers import assignments
+        from player_company import playable_hosts
         plans=saved_plans(value)
+        # Choosing one of these playable officers can replace the record
+        # that loads the player's troops or another required attachment.
+        avoid=playable_hosts(value)|{r for r,_,_ in value.player if 0<=r<41}
+        self.player_avoid=[name(r) for r in sorted(avoid)]
         self._plan=value
         self.totals=army_totals(value)
         self.advisers=assignments(value.scene,value.rows)
@@ -145,6 +158,8 @@ class Editor:
         self.saved=deepcopy(self.doc)
         self.status('已儲存  ·  '+self.timing(),7)
     def timing(self):
+        if self.player_avoid:
+            return '重啟後生效。為免親兵缺員，主角請避開'+'、'.join(self.player_avoid)+'。'
         if self.launch:return '按「啟動遊戲」後，請選擇相同劇本。'
         preview=self.plan
         if self.index in WALLS:
@@ -161,6 +176,7 @@ class Editor:
         self.remember()
         self.plan=Plan(self.index,empty())
         self.select_side(self.side)
+        if self.tab=='玩家部隊':self.player_select(None)
         self.status('已回到原始部署，按「儲存」確認。')
     def remember(self):
         self.undo.append(deepcopy(self.doc))
@@ -168,6 +184,8 @@ class Editor:
     def revert(self):
         selected=self.group
         self.plan=Plan(self.index,self.undo.pop())
+        if self.tab=='玩家部隊':
+            self.player_select(self.player_slot)
         if self.commander not in self.listed():self.select_side(self.side)
         else:
             self.pick(self.commander)
@@ -176,13 +194,17 @@ class Editor:
         self.point=None
         self.until=0
     def set_tab(self,key):
-        if key==self.tab and not self.chooser and key in ('兵力兵種','獨立小隊'):return
+        if key==self.tab and not self.chooser and key in ('兵力兵種','獨立小隊','玩家部隊'):return
         if self.tab!=key and '起始位置' in (self.tab,key):self.point=None
         self.tab=key
         self.chooser=''
         self.group=0
         self._drag=None
         if key=='兵力兵種':self.select_group(0)
+        if key=='玩家部隊':
+            if self.side:self.select_side(0)
+            self.player_settings=player_options.load()
+            self.player_select(0)
         if key=='獨立小隊':
             self.qty=self.requested=SQUADS[self.kind][3]
             self.custom_qty=False
@@ -193,6 +215,10 @@ class Editor:
         self.left_page=0
         self.pick(self.listed()[0])
         self.point=None
+        if side and self.tab=='玩家部隊':self.set_tab('兵力兵種')
+    def roster_side(self,side):
+        self.select_side(side)
+        if self.tab=='玩家部隊':self.set_tab('兵力兵種')
     def pick(self,idx):
         if self.tab=='起始位置':self.clear_point()
         self.commander=idx
@@ -345,6 +371,7 @@ class Editor:
             if self.chooser=='scene':self.scenes()
             elif self.chooser=='appearance':self.appearances()
             elif self.chooser=='history':self.history()
+            elif self.chooser=='player_options':self.player_options_panel()
             else:self.generals()
             return
         self.btn(369,8,78,30,'復原上步',self.revert,enabled=bool(self.undo))
@@ -354,11 +381,16 @@ class Editor:
             self.btn(630,8,82,30,'啟動遊戲',self.start,accent=True)
             self.btn(718,8,30,30,'×',self.back)
         else:self.btn(630,8,118,30,'返回軍令',self.back)
-        self.btn(14,51,80,29,'我軍',lambda:self.select_side(0),not self.side)
-        self.btn(99,51,80,29,'敵軍',lambda:self.select_side(1),bool(self.side))
-        for x,w,key in ((190,85,'士氣鬥志'),(280,108,'兵力兵種'),(393,101,'新增武將'),
+        self.btn(14,51,61,29,'我軍',lambda:self.roster_side(0),not self.side and self.tab!='玩家部隊')
+        self.btn(80,51,61,29,'敵軍',lambda:self.roster_side(1),bool(self.side))
+        for x,w,key in ((146,77,'玩家部隊'),(228,74,'士氣鬥志'),(307,81,'兵力兵種'),(393,101,'新增武將'),
                         (499,87,'獨立小隊'),(591,79,'新增副將'),(675,73,'起始位置')):
             self.btn(x,51,w,29,key,lambda v=key:self.set_tab(v),key==self.tab,size=14)
+        if self.tab=='玩家部隊':self.player_troops()
+        else:self.formation_tabs()
+        self.footer()
+    def formation_tabs(self):
+        h=self.host
         h.box(13,89,166,289,'#14272c',LINE)
         roster=self.listed()
         start=8*self.left_page
@@ -372,8 +404,12 @@ class Editor:
         if self.tab=='士氣鬥志':self.morale()
         elif self.tab=='兵力兵種':self.troops()
         else:self.place()
+    def footer(self):
+        h=self.host
         h.box(13,387,735,30,'#1a3034')
         if self.until>time.monotonic():msg=self.note
+        elif self.tab=='玩家部隊':
+            msg=('尚未儲存  ·  ' if self.dirty else '')+'部署儲存後重啟。進入我軍據點可補兵，射擊台除外。'
         elif self.tab=='兵力兵種' and self.count_preview:
             msg=('尚未儲存  ·  ' if self.dirty else '')+self.count_preview
         elif self.aliases.keys() & OFFICERS.keys() and self.tab in ('兵力兵種','新增武將'):
@@ -392,7 +428,8 @@ class Editor:
             h.text(22,395,msg[:33],11,col,True)
             h.text(22,409,short(msg[33:],33),11,col,True)
         else:h.text(22,402,msg,12,col,True)
-        self.btn(402,389,106,26,'編輯武將',self.edit_officer,size=13)
+        self.btn(402,389,106,26,'編輯武將',self.edit_officer,size=13,
+                 enabled=self.tab!='玩家部隊' or self.player_role in ROLES)
         self.btn(514,389,113,26,'＋ 建立新武將',lambda:self.open_custom(new=True),accent=True,size=13)
         self.btn(633,389,111,26,'模式 · '+self.war_mode,self.rotate_mode,selected=True,size=12)
     def choose_scene(self):
@@ -491,7 +528,7 @@ class Editor:
         # desired count until the player drags, steps or accepts a limit.
         ceiling=SQUAD_CAPS[self.kind]
         hi=ceiling if limit is None else limit
-        active=hi>=lo and hi>0
+        active=hi>=lo and (hi>0 or self.tab=='玩家部隊')
         self.qty=min(hi,max(lo,self.requested)) if active else 0
         tight=hi<ceiling
         left,right=x+45,701
@@ -523,6 +560,139 @@ class Editor:
         note=f'空間受限 · 滿編 {ceiling}' if tight else '選位置後核算' if limit is None else '士兵數 · 不含將領'
         h.text((left+right)//2,260,note,11,GOLD if tight else SOFT,False,'center')
         if hi>lo:h.handlers.append((left-8,234,right+8,268,lambda a,b:self.begin_drag(a,left,right,lo,hi)))
+    def player_select(self,j):
+        rows=self.plan.player
+        self.player_slot=min(j,len(rows)-1) if rows and j is not None else None
+        role,kind,n=rows[self.player_slot] if self.player_slot is not None else (-1,0,SQUADS[0][3])
+        self.kind=kind
+        self.set_qty(n)
+        self.player_lead(role)
+    def player_lead(self,role):
+        self.player_role=role
+        self.chooser=''
+        self._drag=None
+        self.until=0
+    def player_apply(self,remove=False):
+        rows=self.plan.player.copy()
+        j=self.player_slot
+        if remove:
+            if j is None:return
+            rows.pop(j)
+        else:
+            row=[self.player_role,self.kind,self.qty]
+            if j is None:
+                j=len(rows)
+                rows.append(row)
+            else:rows[j]=row
+        self.change(['player',0,rows])
+        self.player_select(j)
+        self.status('已更新玩家部隊。按「儲存」保留，重啟遊戲後生效。')
+    def player_troops(self):
+        from player_company import groups
+        h=self.host
+        rows=self.plan.player
+        role,j=self.player_role,self.player_slot
+        named=role in ROLES
+        count=sum(n for _,_,n in rows)
+        officers=sum(r!=-1 for r,_,_ in rows)
+        h.box(13,89,230,289,'#14272c',LINE)
+        h.text(23,106,'主角親兵',15,TEAL,True)
+        h.text(233,106,f'{officers} 副將  ·  {count} 兵',13,TEXT,True,'e')
+        for k,(r,preset,n) in enumerate(rows):
+            lead=name(r) if r in ROLES else DEPUTY_NAMES.get(r,'士兵')
+            typ=SQUADS[preset][0] if n else '無隨兵'
+            self.btn(19,123+k*27,218,25,f'{lead}　{typ}　{n}兵',lambda i=k:self.player_select(i),k==j,size=12)
+        if not rows:
+            h.text(128,191,'尚未編入部隊',15,TEXT,True,'center')
+            h.text(128,220,'先選副將或純士兵，再調整人數。',12,SOFT,False,'center')
+            h.text(128,241,'按「加入玩家部隊」確認。',12,SOFT,False,'center')
+        used=len(groups(rows))
+        room=used<8 and self.plan.player_limit(-1,0)>0
+        self.btn(19,343,218,29,'＋ 新增小隊' if room else '編隊空間已滿',
+                 lambda:self.player_select(None),j is None,enabled=room)
+        h.box(251,89,195,289,'#15282d',LINE)
+        h.text(262,106,'小隊領隊',14,GOLD,True)
+        h.text(436,106,'新增' if j is None else f'第 {j+1} 隊',12,SOFT,False,'e')
+        for k,(r,label) in enumerate(((-1,'純士兵'),*DEPUTY_NAMES.items())):
+            self.btn(258+92*(k%2),123+30*(k//2),88,27,label,lambda v=r:self.player_lead(v),role==r,size=12)
+        self.btn(258,220,180,32,(name(role)+'  ·  另選') if named else '選擇具名副將  ›',
+                 lambda:setattr(self,'chooser','role'),selected=named,accent=not named)
+        self.btn(258,258,89,28,'三國志14',self.open_history,size=12)
+        self.btn(351,258,87,28,'自創武將',self.open_custom,size=12)
+        if self.player_avoid:
+            h.text(348,301,'開戰時請勿選為主角',13,GOLD,True,'center')
+            names=self.player_avoid
+            for line in range(3):
+                if not names:break
+                h.text(348,321+line*18,'、'.join(names[:4]),12,RED,True,'center')
+                names=names[4:]
+            if len(self.player_avoid)<=8:
+                h.text(348,358,'以免親兵無法全數出場。',12,SOFT,False,'center')
+        elif named:
+            h.text(348,306,'統%d　勇%d　智%d　魅%d'%tuple(ROLES[role][2:]),12,TEAL,True,'center')
+            h.text(348,332,'開戰選角時，請勿選擇',12,GOLD,False,'center')
+            h.text(348,352,'已編入本隊的副將。',12,GOLD,False,'center')
+        else:
+            h.text(348,316,'可用具名武將擔任副將。',12,TEXT,False,'center')
+            h.text(348,342,'副將可單獨出戰或帶兵。',12,SOFT,False,'center')
+        limit=self.plan.player_limit(role,self.kind,j)
+        lo=int(role==-1)
+        self.squad_picker(458,lo,limit,'新增' if j is None else '改編')
+        valid=lo<=self.qty<=limit
+        changed=j is None or rows[j]!=[role,self.kind,self.qty]
+        self.btn(458,279,165,34,'加入玩家部隊' if j is None else '套用改編',
+                 self.player_apply,accent=True,enabled=valid and changed)
+        self.btn(631,279,114,34,'移除小隊',lambda:setattr(self,'confirm',
+                 (f'移除玩家第 {j+1} 小隊及其副將？',lambda:self.player_apply(True))),enabled=j is not None)
+        if not valid:msg='本關編隊空間不足，請縮編或移除其他小隊。'
+        elif changed:
+            total=count+self.qty-(rows[j][2] if j is not None else 0)
+            slots=used+len(groups([(role,self.kind,self.qty)]))
+            if j is not None:slots-=len(groups([rows[j]]))
+            msg=f'套用後共 {total} 兵　·　使用 {slots} / 8 格'
+        else:msg=f'使用 {used} / 8 格　·　'+('左側可新增小隊' if room else '已達本關上限')
+        h.text(458,333,msg,12,TEAL if valid else GOLD,True)
+        opt=self.player_settings
+        self.btn(458,348,287,30,f'主角設定  ·  {PLAYER_TARGETS[opt.target]}  ·  {PLAYER_DAMAGE[opt.damage]}  ›',
+                 self.open_player_options,size=13)
+    def open_player_options(self):
+        self.player_settings=player_options.load()
+        self.player_feedback=''
+        self.chooser='player_options'
+        self._drag=None
+    def set_player_option(self,**values):
+        # Only the clicked choice changes. Keep this independent of the
+        # scenario's undo stack, reset, draft and save confirmation.
+        options=player_options.load()._replace(**values)
+        try:player_options.save(options)
+        except OSError:
+            self.player_feedback='未儲存。請檢查軍令資料夾的寫入權限。'
+            return
+        self.player_settings=options
+        self.player_feedback='已儲存'
+    def player_options_panel(self):
+        h=self.host
+        opt=self.player_settings
+        h.text(17,67,'主角設定',18,GOLD,True)
+        h.text(120,67,'僅影響單人模式的玩家本人，副將和士兵照常作戰。',14,SOFT)
+        h.box(14,95,733,139,'#15282d',LINE)
+        h.text(32,118,'敵軍選擇目標',15,TEAL,True)
+        for j,(key,label) in enumerate(PLAYER_TARGETS.items()):
+            self.btn(32+234*j,139,227,40,label,lambda k=key:self.set_player_option(target=k),
+                     selected=key==opt.target,size=15)
+        detail={'normal':'敵軍依照原版規則選擇目標，也可主動追擊玩家。',
+                'allies':'玩家周圍 2.5 格內有友軍時，敵軍優先攻擊友軍。玩家落單或命中敵軍後 3 秒內，敵軍恢復正常鎖定。',
+                'ignore':'敵軍搜尋目標時略過玩家。波及玩家的攻擊仍依下方設定結算。'}
+        h.text(32,206,detail[opt.target],13,TEXT)
+        h.box(14,243,733,127,'#15282d',LINE)
+        h.text(32,264,'主角受傷',15,TEAL,True)
+        for j,(key,label) in enumerate(PLAYER_DAMAGE.items()):
+            self.btn(32+351*j,282,344,39,label,lambda k=key:self.set_player_option(damage=k),
+                     selected=key==opt.damage,size=15)
+        h.text(32,345,'近戰、箭矢和範圍攻擊命中時正常扣血。' if opt.damage else '主角免受攻擊傷害。敵軍是否鎖定主角由上方設定決定。',13,TEXT)
+        saved=self.player_feedback
+        h.text(17,395,'所有劇本共用。點選即儲存，下場戰鬥生效。',13,SOFT)
+        if saved:h.text(746,395,saved,13,TEAL if saved=='已儲存' else RED,True,'e')
     def troops(self):
         h=self.host
         i=self.commander
@@ -622,10 +792,11 @@ class Editor:
         self.btn(501,50,115,30,'無雙武將',lambda:setattr(self,'library',0),self.library==0)
         self.btn(625,50,121,30,'一般武將',lambda:setattr(self,'library',1),self.library>0)
         roles=range(41) if not self.library else ORDINARY_ORDER[(self.library-1)*48:self.library*48]
+        selected=self.player_role if self.tab=='玩家部隊' else self.role
         for j,role in enumerate(roles):
             prefix=(f'T{TIER[role]}  ' if self.library else '★ ') if role in TIER else ''
             self.btn(15+j%8*92,93+j//8*44,87,38,prefix+name(role),
-                     lambda v=role:self.choose_role(v),role==self.role,enabled=role not in self.plan.occupied)
+                     lambda v=role:self.choose_role(v),role==selected,enabled=role not in self.plan.occupied)
         self.pager('library',1+ceil(len(ORDINARY_ORDER)/48),1,269,371,226)
     def history_ids(self):
         if self.hist_filter=='map':ids=self.hist_picks[:]
@@ -654,6 +825,10 @@ class Editor:
         if side!=self.side:self.select_side(side)
         self.select_custom(role)
     def history_formation(self,i,j):
+        if i==0:
+            self.set_tab('玩家部隊')
+            self.player_select(j)
+            return
         self.select_side(self.plan.rows[i][1])
         self.pick(i)
         self.set_tab('兵力兵種')
@@ -665,6 +840,7 @@ class Editor:
         # the map. Use the working formation, including named subordinates.
         placed={r:(i,j) for i,row in enumerate(self.plan.rows)
                 for j,r in enumerate(row[12::2]) if r in OFFICERS}
+        placed.update({r:(0,j) for j,(r,_,_) in enumerate(self.plan.player) if r in OFFICERS})
         filters=(('map','本關推薦',13,82),('all','全部',99,57),
                  (2,'二級',160,43),(3,'三級',207,43),(4,'四級',254,43),
                  (5,'五級',301,43),(0,'一般',348,43))
@@ -700,7 +876,7 @@ class Editor:
             i,j=placed[r]
             row=self.plan.rows[i]
             side=row[1]
-            status=('敵軍' if side else '我軍')+(' · '+name(row[12])+'麾下' if j else ' · 主將')
+            status='我軍 · 玩家副將' if not i else ('敵軍' if side else '我軍')+(' · '+name(row[12])+'麾下' if j else ' · 主將')
             h.text(734,73,status,13,RED if side else TEAL,True,'e')
         else:
             side=recommended_side(self.index,r)
@@ -726,15 +902,21 @@ class Editor:
             for k in range(0,len(detail),22):
                 h.text(417,269+20*(k//22),detail[k:k+22],13,TEXT)
         if r in placed:
-            h.text(417,338,'已編入本關。可在兵力兵種調整所屬小隊。',13,SOFT)
+            h.text(417,338,'已編入玩家部隊。' if i==0 else '已編入本關。可在兵力兵種調整所屬小隊。',13,SOFT)
             self.btn(417,362,318,36,'查看編隊',lambda:self.history_formation(i,j),
-                     accent=True,enabled=self.plan.selectable(i))
+                     accent=True,enabled=i==0 or self.plan.selectable(i))
+        elif self.tab=='玩家部隊':
+            h.text(417,338,'返回玩家部隊後可調整兵種與人數。',13,SOFT)
+            self.btn(417,362,318,36,'選為玩家副將',lambda:self.choose_role(r),accent=True)
         else:
             h.text(417,338,'選陣營後，點地圖獨立放置或加入主將麾下。',13,SOFT)
             for side,label in enumerate(('我軍','敵軍')):
                 self.btn(417+163*side,362,155,36,'選為'+label+'武將',
                          lambda v=side:self.history_select(r,v),accent=self.side==side)
     def edit_officer(self):
+        if self.tab=='玩家部隊':
+            if self.player_role in ROLES:self.open_custom(self.player_role)
+            return
         role=self.role if self.tab=='新增武將' else None
         if role is None and self.commander is not None:
             row=self.plan.rows[self.commander]
@@ -748,15 +930,22 @@ class Editor:
             self.dialog.win.lift()
             return
         from create_panel import Creator
-        if role is None and not new and self.role in CUSTOM:role=self.role
+        selected=self.player_role if self.tab=='玩家部隊' else self.role
+        if role is None and not new and selected in CUSTOM:role=selected
         self.dialog=Creator(self,role)
         if role is None and not new:self.dialog.category.set('自創武將')
         self.dialog.show()
     def select_custom(self,role):
+        if self.tab=='玩家部隊':
+            self.choose_role(role)
+            return
         self.set_tab('新增武將')
         self.choose_role(role)
         self.status('已選 '+name(role)+'，請點地圖加入獨立武將，或加入選定主將麾下。',7)
     def choose_role(self,role):
+        if self.tab=='玩家部隊':
+            self.player_lead(role)
+            return
         self.role=role
         self.chooser=''
         self.until=0

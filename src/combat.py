@@ -515,7 +515,7 @@ class Field:
                 if not live(self.scene,i,sg,pos):continue
             if role>=326 and not squad_type(self.scene.roster[i]):continue
             parent=self.scene.escorts.get(i)
-            leader=self.scene.roster[parent][12] if parent is not None else self.scene.aliases.get(role,role)
+            leader=self.scene.roster[parent][12] if parent in self.scene.roster else self.scene.aliases.get(role,role)
             value=d['personal'].get(str(leader),d['spirit'][side])
             if value is None or not 0<=value<=NEUTRAL_SPIRIT:continue
             levels=struct.unpack_from('<II',sg,pos+80)
@@ -1446,6 +1446,8 @@ class Field:
             # Use the same closed outer doors for pursuit and local attack
             # selection without changing the movement or story route.
             contact_gates=None if restore else siege_gates(self.scene,self.g.read,self.p,gates)
+            if not restore and getattr(self,'target_priority',None) is not None:
+                self.target_priority.sample(frame,sg,groups,rows,contact_gates,paused|self.postures.passing.keys())
             releases={} if restore else self.withdraw_contacts.update(frame,moving,leaders,
                 withdrawing,self.march.objectives,paused|effects.keys()|controls.keys()|
                 self.postures.passing.keys(),self.postures.report,scene=self.scene,gates=contact_gates)

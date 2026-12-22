@@ -172,6 +172,7 @@ class Plan:
         self.slots=extension_slots(self.scene)
         self.doc=copy.deepcopy(settings(d if d is not None else load(index)))
         self.rows=[Row(row) for row in self.scene.rows]+[Row([-1]*32) for _ in range(24)]
+        self.player=[]
         self.created=set()
         self.escorts={}
         self.linked={}
@@ -227,6 +228,9 @@ class Plan:
         total=sum(sum(role>=0 for role in row[12::2])+overflow(row) for row in self.rows)
         # While replaying the editor log only the zero boundary matters.
         if not hasattr(self,'_space') and total<self.native_limit():return self.native_limit()-total
+        if hasattr(self,'_space') and self.player:
+            from player_company import groups
+            total+=len(groups(self.player))
         return self.limit()-total
     def limit(self):
         if self.legacy_layout:return self.native_limit()
@@ -249,7 +253,11 @@ class Plan:
             n=300-34-sum(FORT_GROUPS[idx])-sum(GATE_GROUPS[idx])*gate_count(self.scene)
             # At least three roaming support slots. Use actual free space
             # at launch, after skipping missing rows and the player's row.
-            if idx==202:return n-len(WALLS[idx])-3
+            if idx==202:
+                # A player escort can use two of three contingent patrol slots.
+                # Keep one slot for its physical replacements. Opening owners,
+                # both gate waves and every garrison still fit.
+                return n-len(WALLS[idx])-(1 if self.player else 3)
             return n-len(WALLS.get(idx,()))-SUPPORT_GROUPS-1
         # Single player skips P2 and its reserve, so 35 reserves minus
         # the counted P2 group. Budget separately for forts and gate crews.
@@ -282,6 +290,9 @@ class Plan:
             return n
         self._space[key]=0
         return 0
+    def player_limit(self,role,preset,j=None):
+        from player_company import limit
+        return limit(self,role,preset,j)
     def single_limit(self,cmd):
         """The editor cannot offer more than either combat or layout allows."""
         k=cmd[3] if cmd[0]=='type' else cmd[2]
@@ -334,7 +345,7 @@ class Plan:
             rows[i][at:at+len(block)]=block
             bindings[j]=(i,(at-12)//2,len(block)//2)
         return rows,bindings
-    def materialize(self):
+    def materialize(self,repack=False):
         # Keep one editable pair per squad. Only the launch layout expands.
         # All original officers keep their sub-indices. No shared templates,
         # 32-bit actor masks or native member arrays are enlarged.
@@ -353,10 +364,14 @@ class Plan:
                 while n>cap:
                     n-=cap
                     pending.setdefault(i,[]).append((model,t,min(n,cap)))
+        from player_company import groups,install
+        own=groups(self.player)
+        check(len(own)<=8,'玩家部隊最多可用八個實體小隊，請減少人數')
         self.packed=0
         if not self.legacy_layout:
             from squad_packing import compact
-            self.packed=compact(self.field,pending,self.native_limit(),named=self.scene.index==202)
+            self.packed=compact(self.field,pending,self.native_limit()-len(own),
+                                named=self.scene.index==202,need_slot=bool(own) or repack)
         elif pending:check(self.remaining()>=0,'本關編隊空間不足，請減少人數')
         self.staged,self.bindings=self.stage(self.field)
         def fill(row,groups):
@@ -393,6 +408,11 @@ class Plan:
             spots=[q for q in self.neighbors(r[9]//10,r[10]//10) if not self.reserved_post(*q)]
             while groups:
                 slots=self.available_slots()
+                if not slots and not (own or repack or self.legacy_layout):
+                    # A full deployment can run out of owners before group
+                    # records. Retry once using the same total merge budget
+                    # but release support slots first, as for a player party.
+                    return self.materialize(repack=True)
                 check(slots,'本關擴充位置不足，請減少人數')
                 child=slots[-1]
                 hosts=[h for h,a in enumerate(self.staged) if self.host(h,a,r[1])]
@@ -412,6 +432,7 @@ class Plan:
                 self.bindings[child]=(h,(at-12)//2,n)
                 self.linked[child]=i
                 del groups[:n]
+        install(self,own)
         self.counts={(i,j):n for i,r in enumerate(self.field) for j,n in r.sizes.items()}
     def stage_walls(self):
         # Borrow opening squad loaders, never editor IDs. The worker splits
@@ -553,6 +574,7 @@ class Plan:
                 r[:]=[-1,-1,-1,-1,-1,3,0,0,0,0,0,0]+[-1]*20
         self.added=[(k,n-2 if k==i and n>at else n) for k,n in self.added if k!=i or (j and n!=at)]
         self.occupied={m for row in self.rows for m in row[12::2] if m in ROLES}
+        self.occupied.update(role for role,_,_ in self.player if role in ROLES)
     def can_reform(self,i,j):
         row=self.rows[i]
         role,kind=row[12+2*j:14+2*j]
@@ -595,6 +617,9 @@ class Plan:
     def apply(self,cmd):
         check(isinstance(cmd,list) and len(cmd)>=2,'編隊操作不完整')
         op=cmd[0]
+        if op=='player':
+            from player_company import change
+            return change(self,cmd)
         i=number(cmd[1],2,59)
         check(i<36 or i in self.slots,'無效的部隊位置')
         row=self.rows[i]

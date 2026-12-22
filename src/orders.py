@@ -51,6 +51,9 @@ def validpoint(p):
 def shortname(n):return NAMES.get(n,'部隊').replace('儁','俊')
 def assigned_escort(b,i,parent):
     if parent is None or getattr(b.scene,'escorts',{}).get(i)!=parent:return False
+    if parent==0:
+        from player_company import player_target
+        return i in army(0) and player_target(b,i) is not None
     row=b.scene.roster[i]
     troops=army(row[1])
     return (i in b.scene.extra and squad_type(row) and i in troops and parent in troops
@@ -187,13 +190,24 @@ class Bridge(Game):
         self.player_yaw=struct.unpack_from('<f',buf,36)[0]
         self.relations=ints(self.read(self.roster-0x2b8+24,4) or pack(0))[0]
         self.rivals=rivalry(self.scene,getattr(getattr(self,'channel',None),'completed',None))
+        # A playable officer can replace a native row. Only treat a verified
+        # human as the marker at zero, never as a second commandable general.
+        human=0
+        if 0 in getattr(self.scene,'linked',{}).values():
+            from player_company import active_owner
+            human=active_owner(self) or 0
+            if human:self.player_yaw=struct.unpack_from('<f',buf,248*human+36)[0]
         for i in [0,*self.scene.roster]:
+            if human and i==0:continue
             offset=248*i
             x,height,y=struct.unpack_from('<3f',buf,offset)
             idx,angle,team,role,initial=struct.unpack_from('<5i',buf,offset+32)
             flags=struct.unpack_from('<I',buf,offset+68)[0]
             if idx!=i or not isfinite(x+y) or not (0<x<96000 and 0<y<96000):continue
             if not flags or flags&7:continue
+            if human and i==human:
+                if initial!=465:continue
+                i=0
             if i:
                 row=self.scene.roster[i]
                 if i in EXTRA:
@@ -257,7 +271,11 @@ class Bridge(Game):
             # Enemy player orders must be revalidated by the controller after refresh.
             if order[3] in (3,7) and order[4]==1:
                 side=issuer
-                if wall:
+                if order[3]==7 and getattr(self.scene,'linked',{}).get(unit)==0:
+                    from player_company import player_target
+                    require(issuer==0 and not wall and check is not None and not extra and not unhide and
+                            order==escort(unit,order[5]) and player_target(self,unit)==order[5],'主角已離開戰場')
+                elif wall:
                     # Gate crews and guard captains are outside the 36 rows.
                     from wall_assault import standing
                     require(order[3]==3 and check is not None and extra is None

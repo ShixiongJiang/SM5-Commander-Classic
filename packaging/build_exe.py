@@ -59,7 +59,11 @@ def package_files():
     if (ROOT.parent / 'SM5_WIN.exe').exists():
         raise ValueError('Use a source checkout outside the game directory')
     tracked = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '-z'])
-    for name in sorted(tracked.decode('utf8').split('\0')):
+    names = sorted(tracked.decode('utf8').split('\0'))
+    for required in ('src/player_company.py', 'src/player_options.py', 'src/guandu_pressure.py'):
+        if required not in names:
+            raise ValueError('Missing tracked Classic module: ' + required)
+    for name in names:
         # Classic ships the original rule-based controller only. Check the full
         # tracked list, including files that are not normally packaged.
         low = name.lower()
@@ -98,6 +102,16 @@ def build(out):
             for name, data in runtime_files(out, temp):
                 add('runtime/' + name, data)
         hashes.write_text(''.join(f'{h} {p}\n' for p, h in seen.items()), encoding='utf8')
+        # 1.1.1 lists its shipped sources. The 1.1.0 manifest supplies the
+        # earlier hashes only for files that differed between those releases.
+        upgrade = temp / 'upgrade.sha256'
+        with upgrade.open('w', encoding='utf8') as dest:
+            for version in ('1.1.0', '1.1.1'):
+                manifest = HERE / f'upgrade-{version}.sha256'
+                for line in manifest.read_text(encoding='utf8').splitlines():
+                    digest, name = line.split(' ', 1)
+                    if name.startswith('src/') and name in seen and seen[name] != digest:
+                        dest.write(line + '\n')
         exe = out / 'SM5-Commander-Classic.exe'
         subprocess.run([str(compiler), '/nologo', '/target:winexe', '/platform:x64',
                         '/optimize+', '/codepage:65001', '/win32icon:' + str(HERE / 'seal.ico'),
@@ -105,7 +119,7 @@ def build(out):
                         '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
                         '/resource:' + str(bundle) + ',classic.zip',
                         '/resource:' + str(hashes) + ',files.sha256',
-                        '/resource:' + str(HERE / 'upgrade-1.1.0.sha256') + ',upgrade.sha256',
+                        '/resource:' + str(upgrade) + ',upgrade.sha256',
                         '/out:' + str(exe), str(HERE / 'Classic.cs')], check=True)
         print(exe, exe.stat().st_size, hashlib.sha256(exe.read_bytes()).hexdigest())
 

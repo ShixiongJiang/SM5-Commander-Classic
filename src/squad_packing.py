@@ -122,7 +122,7 @@ def _merge(parts, choice):
     parts.pop()
 
 
-def compact(field, pending, budget, *, named=False):
+def compact(field, pending, budget, *, named=False, need_slot=False):
     """Save only required records, committing the new launch layout on success."""
     import deployment as d
     counts = [sum(m >= 0 for m in row[12::2]) + len(pending.get(i, ()))
@@ -150,7 +150,10 @@ def compact(field, pending, budget, *, named=False):
     if saved < shortage:
         options = {i: _choice(parts, named) for i, parts in layouts.items()}
         while saved < shortage:
-            best = min(((choice[0], i) for i, choice in options.items() if choice),
+            # When a player requests a company, first free a whole
+            # overflow owner if a single compatible merge can do so.
+            best = min((((not (need_slot and len(layouts[i])==10), choice[0]), i)
+                        for i, choice in options.items() if choice),
                        default=None)
             if best is None:
                 raise ValueError('本關編隊空間不足，請減少人數')
