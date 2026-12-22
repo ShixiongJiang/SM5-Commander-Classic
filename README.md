@@ -6,6 +6,12 @@
 
 [English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
 
+**源码更新**　以下调整收录在当前源码中。上方的 v1.1.1 启动器仍为原版本。
+
+- 官渡 208 调整双方兵力和粮道效果。曹军夺取乌巢触发剧情时获得 400 士气。
+- 樊城 231 的水攻按累计驻守时间计算。敌将进入北口或我方武将全部离开时暂停计时，重新控制后续计。
+- 改善城门附近接敌、撤退改道和据点恢复。电脑会预留突击所需的军令，并根据敌军到达时间判断是否布置火计和落石。
+
 ## 双击启动
 
 1. 关闭游戏。下载上方的 **SM5-Commander-Classic.exe**。不需要安装 Python、下载 ZIP 或手动解压。
@@ -41,6 +47,8 @@
 - **没有面板**　确认从 Classic 启动器或已安装的 `Play.cmd` 启动，进入战场后按 F6。游戏与模组应使用相同权限。错误记录位于 `CommanderClassic/last-session.log`。
 
 ## English setup
+
+The source contains changes made after the linked v1.1.1 release. Guandu 208 has revised deployments and awards Cao Cao up to 400 morale for taking Wuchao. At Fan Castle 231, losing control of the north exit pauses progress toward the flood. The update also improves gate combat, retreat routing, base recovery and the timing of charges and traps.
 
 **[Download the Windows EXE](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.1/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
 

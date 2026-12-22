@@ -14,6 +14,7 @@ from supply_field import posts
 from army_morale import site_sizes
 from battle_forecast import Front, Charges
 from stratagems import reachable
+from vision import officer_contact
 import commander_rescue
 
 RECON_INTERVAL = 20*FPS
@@ -31,7 +32,7 @@ def refuge_choices(c, side, pos, candidates, supply_sites=None):
     contested = set()
     for enemy in hostile_army(c.b,side):
         if enemy not in c.b.units or enemy in c.sight.inactive:continue
-        point = c.map_position(enemy,side)
+        point = officer_contact(c,enemy,side)
         if point is not None:contested.add(sc.base_at(point[0]*1000,point[1]*1000))
     def rank(j):
         return (east and j != 1, j in contested, j not in supply_sites, dist(pos,sc.forts[j]), j)
@@ -136,6 +137,11 @@ class Offensive:
         if i not in army(self.side) or c.side(i) != self.side or not opponents_of(c.b, self.side):return False
         retreat = self.pending[1] == '撤退'
         if not retreat and i == reserved_adviser(c, self.side):return False
+        if self.pending[1] == '敵將':
+            # A fresh paid attack is conditional until dispatch. Once sent,
+            # an explicit pursuit keeps following the named retreating unit.
+            if isinstance(c.b,Bridge):c.refresh_sight()
+            if officer_contact(c,self.pending[2],self.side) is None:return False
         if self.pending[1] in ('突擊準備', '突擊') and not self.charges.valid(c,i):return False
         if job is self.probe_job:
             # The target was public terrain. Recheck actual gates and ownership
@@ -144,7 +150,7 @@ class Offensive:
             if isinstance(c.b,Bridge):c.refresh_sight()
             if (not c.sight or c.sight.gates is None or i not in c.b.units
                     or enemies_bases(c.b,self.side)
-                    or any(c.visible(j,self.side) for j in hostile_army(c.b,self.side)
+                    or any(officer_contact(c,j,self.side) is not None for j in hostile_army(c.b,self.side)
                            if j not in c.sight.inactive)
                     or not reachable(c.b.scene,c.b.units[i],self.pending[2],c.sight.gates,held)):
                 return False
@@ -155,6 +161,9 @@ class Offensive:
             if flags is None or not flags & (1 << stage) or flags & (1 << event):return False
         units = c.status.get('war', {}).get('units', {})
         row = units.get(str(i), units.get(i, {}))
+        if self.pending[1] == '守城':
+            # A relief destination can fall while the native queue is busy.
+            if self.pending[2] not in bases_for(c.b,self.side) - enemies_bases(c.b,self.side):return False
         if self.pending[1] == '護衛' or retreat and i == c.b.scene.chiefs.get(self.side):
             if isinstance(c.b,Bridge):c.refresh_sight()
             return (row.get('role') == role and (not retreat or job[-1] == self.pending[2])
@@ -236,6 +245,8 @@ class Offensive:
                 if front.hold(i,here,rows[i]):continue
             site = self.refuge(c, i, held, here, gate_fallback=True)
             if site is None:continue
+            from war_cpu import recovering_here
+            if recovering_here(c,self,i,site,rows[i]):continue
             if hp >= RETREAT_HP:
                 # Keep the last point while an exposed, fighting leader
                 # is close to needing it. No hold or debit while waiting.
@@ -346,7 +357,7 @@ class Offensive:
         # Each commander relies on its own scouts.
         for other in hostile_army(b, self.side):
             if other in c.sight.inactive or other not in b.units:continue
-            pos = c.map_position(other, self.side)
+            pos = officer_contact(c, other, self.side)
             if pos is not None:scouts.append((other, pos))
         pressure = Counter()
         for _, pos in scouts:

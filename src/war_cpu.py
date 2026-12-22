@@ -1,11 +1,11 @@
 """Independent field commanders. Uses the panel order queue and the same movement rules."""
 from math import dist
 from orders import army,bases_for,land,ROUTES,attack,capture,guard,hold,waypoint,validpoint,shortname
-from vision import clear_path
+from vision import clear_path,officer_contact
 from war_game import CPU,DUAL,FPS
 from factions import cpu_side, native_side, three_way, hostile_army, opponents_of, enemies_bases
 from wall_assault import storm,garrison,next_guide
-from field_commander import Offensive
+from field_commander import Offensive,RETREAT_HP
 from story_ai import reserved_adviser
 from story_control import story_locked
 from march_contact import chief, nearby, siege_contacts
@@ -86,13 +86,13 @@ def pursuit_orders(c,side,candidates,actions):
         # Standing troops (including a garrison) have local priority until
         # the commander actually commits a point to chase a named officer.
         if any(d.owner not in c.hidden and nearby(sight,a,d,1.6)
+               and sight.spotted(d.team,(d.x,d.z),d.y,observer_side=side)
                for enemy in opponents_of(c.b,side) for d in sight.sides[enemy]
                for a in sight.units.get(i,())):continue
         for j in fleeing:
-            if j not in c.b.units or not c.visible(j,side):continue
+            if officer_contact(c,j,side) is None:continue
             d=chief(c,j)
-            if d and nearby(sight,src,d,2.65) and sight.spotted(
-                    d.team,(d.x,d.z),d.y,observer_side=side):
+            if d and nearby(sight,src,d,2.65):
                 actions.append((110-dist((src.x,src.z),(d.x,d.z)),i,'敵將',j))
 
 def counter(c,available,own,actions,side=1):
@@ -100,9 +100,9 @@ def counter(c,available,own,actions,side=1):
     # approach. The commander never targets a hidden or unseen officer.
     if not c.sight or not available:return
     b=c.b
-    seen=[j for j in hostile_army(b,side) if j in b.units and j not in c.hidden
-          and j not in c.sight.inactive and j not in c.sight.withdrawing
-          and c.sight.observer(j,observer_side=side) is not None]
+    seen=[point for j in hostile_army(b,side)
+          if j not in c.sight.inactive and j not in c.sight.withdrawing
+          and (point:=officer_contact(c,j,side)) is not None]
     if not seen and not c.sight.withdrawing:return
     from story_ai import players
     human=players(b) if hasattr(b,'read') else set()
@@ -110,9 +110,7 @@ def counter(c,available,own,actions,side=1):
                 and c.frame>=c.deployment.get(i,(None,0))[1]
                 and chase_free(c,i,b.roles.get(i),(),human,side)]
     if c.sight.withdrawing:pursuit_orders(c,side,candidates,actions)
-    for j in seen:
-        pos=c.map_position(j,side)
-        if pos is None:continue
+    for pos in seen:
         anchor=next((z for z in own if own[z]['fight'] and .45<=dist(b.units[z],pos)<=2.),None)
         for i in candidates:
             start=b.units[i]
@@ -138,6 +136,10 @@ def can_help(c,row,stop,starting=True):
     sc=b.scene
     sight=c.sight
     if not sight or assigned(c,k,kr,side):return False
+    if hasattr(b,'read'):
+        from story_ai import players
+        human=players(b)
+        if human is None or k in human:return False
     if side not in (0,1,2) or j not in hostile_army(b,side):return False
     if k==reserved_adviser(c,side):
         # Local aid is already limited to officers under sustained attack.
@@ -218,6 +220,44 @@ def respond(c,stop,side_filter=(0,1,2),due=None):
         for key in (k,i,j):c.help_after[side,key]=f+20*FPS
         return True
     return False
+
+def recovering_here(c,ai,i,site,row):
+    """Do not buy a second retreat to an uncontested guard post at our feet."""
+    prior=getattr(ai,'recovery_posts',{}).get(i)
+    if (prior!=(c.token,c.b.roles.get(i),site) or site not in c.b.scene.forts
+            or row.get('fight') or c.posture(i).get('combat')):return False
+    return dist(c.b.units[i],c.b.scene.forts[site])<=2.5
+
+
+def committed_orders(c,ai,rows):
+    """Shield a paid charge pair and recovering guards from voluntary diversions.
+
+    Follow the actual destination, including a free reroute after a capture.
+    Rescue checks still run first. No sight of an enemy is needed here.
+    """
+    if not ai:return set()
+    side=ai.side
+    recovery=getattr(ai,'recovery_posts',{})
+    protected={i for i,role in ai.charges.team.items()
+               if i in army(side) and c.b.roles.get(i)==role and i not in c.manual}
+    held=bases_for(c.b,side)-enemies_bases(c.b,side)
+    for i,(dest,*_) in c.retiring.items():
+        # Withdrawing officers are deliberately absent from war.units.
+        # The acknowledged retreat and bridge identity survive that gap.
+        if i in army(side) and i in c.b.units and dest in held:
+            recovery[i]=(c.token,c.b.roles.get(i),dest)
+    for i,(token,role,dest) in tuple(recovery.items()):
+        row=rows.get(i,{})
+        if (token!=c.token or i not in c.b.units or role!=c.b.roles.get(i)
+                or i not in army(side) or dest not in held or i in c.manual
+                or i in c.assignments or i in c.targets or story_locked(c,i)
+                or row.get('hp',0)>=RETREAT_HP or (i not in c.retiring and
+                   row.get('site')!=dest and dist(c.b.units[i],c.b.scene.forts[dest])>2.5)):
+            del recovery[i]
+        else:protected.add(i)
+    ai.recovery_posts=recovery
+    return protected
+
 
 def siege_tick(c,frame):
     # A combat report can span several movement ticks. Keep the local
@@ -312,10 +352,12 @@ def manage(c,folder):
         rows=field_rows(w,side)
         clock=c if side==1 else c.yellow_offensive
         turns.append((side,clock,rows))
-        if c.points is not None and c.token and f>=getattr(clock,'rescue_after',0):
-            clock.rescue_after=f+12
+        if c.points is not None and c.token:
             if side==1 and c.offensive is None:c.offensive=Offensive(sc)
             commander=c.offensive if side==1 else c.yellow_offensive
+            stop.update(committed_orders(c,commander,rows))
+            if f<getattr(clock,'rescue_after',0):continue
+            clock.rescue_after=f+12
             if commander.retreat(c,rows):
                 if third:c.next_cpu=3-side
                 return

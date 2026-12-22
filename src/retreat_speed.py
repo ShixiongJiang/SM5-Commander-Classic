@@ -65,6 +65,28 @@ def routes(scene):
             result.setdefault(i,{}).setdefault((x,z),set()).add(event)
     return result
 
+@lru_cache(maxsize=45)
+def retreat_releases(scene):
+    """Pair a scripted fallback with its own explicit return to combat.
+
+    In 官渡 the native waypoint remains a hold indefinitely after action
+    260 clears disengagement. Only pair unambiguous, single-branch events.
+    A later fallback by the same officer starts a separate interval.
+    """
+    legs=routes(scene)
+    pending={}
+    releases={}
+    for event,branch,(_,i,mode,value) in actions(scene,260):
+        if i not in legs or mode!=0:continue
+        if branch!=1:
+            pending.pop(i,None)
+        elif value==1:
+            pending.pop(i,None)
+            if any(event in events for events in legs[i].values()):pending[i]=event
+        elif value==0 and i in pending:
+            releases[pending.pop(i),i]=event
+    return releases
+
 def point(buf,off):
     x,_,z=XYZ.unpack_from(buf,off)
     if 0<x<96000 and 0<z<96000:return int(x//1000),int(z//1000)
@@ -116,11 +138,16 @@ def script_owners(field,sg,tg,groups,panel,guard_targets=None,base_attacks=None,
         m=word(raw,0) if raw else 0
         if m>0x100000 and g.read(m+0x1b00,4)==U.pack(field.p+0xc7320+sc.s5):
             done=g.read(m+0x1984,(len(sc.events)+7)//8)
+            releases=retreat_releases(sc)
+            def fired(e):
+                return e is not None and e//8<len(done) and done[e//8]&(1<<(e%8))
             for i in owners & table.keys():
                 r=144*i
                 if not valid(i) or word(ai,r+108)!=5:continue
                 events=table[i].get(point(ai,r+32),())
-                if any(e//8<len(done) and done[e//8]&(1<<(e%8)) for e in events):
+                # Never reassert the disengage bit after the story removes
+                # it. Independent native routs and panel orders above survive.
+                if any(fired(e) and not fired(releases.get((e,i))) for e in events):
                     active.add(i)
     native=getattr(field,'affiliations',{})
     sides={q.owner:native.get(q.owner,q.team) for q in groups.values()}

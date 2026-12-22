@@ -11,6 +11,7 @@ from charge_guard import ChargeGuard
 from field_orders import Postures
 from retreat_speed import RetreatSpeed
 from balance import Command,Reserves,is_general,normalized,troop_type,RANGED,same_deputy_model
+from guandu_pressure import opening_defense
 from confusion import Confusion
 from stratagems import Stratagems,followers
 from war_ground import open_line
@@ -21,6 +22,7 @@ from betrayal import Betrayal
 from downhill import cliff_attacks
 from capture_march import CaptureMarch
 from withdraw_contact import WithdrawalContacts
+from retreat_route import siege_gates
 from retreat_speed import point as order_point
 from strategy_route import can_attack,downhill_step
 from vision import read_gates, FORTS_OFFSET, FORT_SIZE
@@ -1423,6 +1425,8 @@ class Field:
             self.base_recovery.step(self,frame,forts,ownership,self.postures.report,
                 inactive|effects.keys()|self.confusion.struck|self.postures.passing.keys(),patrols,
                 contested_sites(tactics,self.confusion.downhill))
+        if not restore and self.scene.index==208:
+            cmd.opening_defense=opening_defense(self,frame,groups,ownership)
         cmd.controls=controls
         cmd.chasing=chasing_now
         cmd.no_attack=chasing_now|{i for i,row in controls.items() if row['kind'] in ('偽報','離間')}
@@ -1439,9 +1443,12 @@ class Field:
             returning={} if restore else self.capture_march.update(frame,self.scene,
                 self.march.base_attacks,groups,leaders,ownership,gates,
                 paused|effects.keys()|controls.keys()|self.postures.passing.keys(),self.postures.report)
+            # Use the same closed outer doors for pursuit and local attack
+            # selection without changing the movement or story route.
+            contact_gates=None if restore else siege_gates(self.scene,self.g.read,self.p,gates)
             releases={} if restore else self.withdraw_contacts.update(frame,moving,leaders,
                 withdrawing,self.march.objectives,paused|effects.keys()|controls.keys()|
-                self.postures.passing.keys(),self.postures.report)
+                self.postures.passing.keys(),self.postures.report,scene=self.scene,gates=contact_gates)
             if controls or cliffs or returning or releases or self.supply.descending or effects or withdrawing or self.disengaged or self.withdrawals or self.concealed or self.postures.passing or (HERE/'retreat.json').is_file():
                 self.orders_ai(frame,groups,leaders,tg,cmd,restore,cliffs,None if restore else gates,returning,releases)
             if self.war and not restore:
@@ -1554,7 +1561,7 @@ class Field:
                 ready=cmd.readiness(q)
                 damage=cmd.attack_factor(q,mods,officer=officer,role=ident[2])
                 updated=PAIR.pack(max(1.,atk*am*damage*ready),
-                                  max(1.,min(1000.,defense*dm*cmd.inspiration(q,True,officer=officer))*ready*cmd.retreat_defense(q)))
+                                  max(1.,min(1000.,defense*dm*cmd.inspiration(q,True,officer=officer))*ready*cmd.ordinary_defense(q)))
             newmx=F.unpack(F.pack(base if restore else base*mods.durability))[0]
             resize=mx!=newmx and 0<newmx<=20000 and 0<=bar<=mx*1.1
             actual_mx,actual_power=mx,current
@@ -1753,7 +1760,7 @@ class Field:
             if self.skills.rock_hits:
                 if not players:players={ptr(self.g,0x7b5898+offset) for offset in (0x98,0x190)}
                 self.strategies.rocks(frame,self.skills.rock_hits,self.scene,groups,leaders,effects,players,
-                                      origins=self.skills.rock_origins)
+                                      origins=self.skills.rock_origins,token=self.confusion.token)
             if self.war:
                 # A late 落石 hit also starts 止步 in this frame.
                 self.adviser_clock.step(frame,self.postures.report,inactive_roster,
@@ -1779,7 +1786,7 @@ class Field:
                 redirected=self.share_damage(cmd,sg,ab,live,settled,corrected)
             self.combat.guard_rounding.commit(self.combat.transfers,redirected)
             self.tempo_totals['braced']+=len(self.combat.braced)
-            self.cadence_ai(frame,groups,cmd,rows,corrected,ab,gates)
+            self.cadence_ai(frame,groups,cmd,rows,corrected,ab,contact_gates)
             def write_recovery(q,hp):
                 result=self.recover_hp(q,hp,sg,ab,live,settled.get(q.slot))
                 if result is not None:

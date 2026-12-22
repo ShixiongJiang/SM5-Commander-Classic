@@ -5,7 +5,7 @@ from math import dist, isfinite
 from pathlib import Path
 from types import SimpleNamespace
 from retreat_route import cell, path
-from rockfall import root_seconds
+from rockfall import AUTO_ROOT_CHANCE, auto_root_roll, auto_root_seconds, root_seconds
 
 COSTS={'挑釁':1,'偽報':2,'離間':3}
 KINDS=tuple(COSTS)
@@ -244,7 +244,7 @@ class Stratagems:
             self.notice.update(text=title+f'成功，持續{seconds:g}秒',success=True)
         return self.active
 
-    def rocks(self,frame,hits,scene,groups,leaders,confused,players=(),*,origins=None):
+    def rocks(self,frame,hits,scene,groups,leaders,confused,players=(),*,origins=None,token=None):
         from balance import ratings
         # A cast may hit both the officer and several soldiers, repeatedly.
         # Only its first paid hit on a formation can start the stop timer.
@@ -259,13 +259,19 @@ class Stratagems:
             i=attached.get(v.owner,v.owner)
             d=leaders.get(i) if i<60 else v
             if not d or d.team!=v.team or i in players or i<2:continue
-            key=a.key,started,i,d.team
+            prepared=(source,slot,started) in origins
+            # One draw per independent formation, even if a soldier is hit
+            # first or the native slot changes when the camera moves.
+            key=(a.key if prepared else (a.team,a.owner,a.role),started,i,d.team,prepared)
             if key in self.rocks_seen:continue
             self.rocks_seen[key]=frame+30*FPS
             if i not in confused and i not in self.active:
                 # A soldier, attached officer or escort uses its independent
                 # formation leader's resistance, even if hit before the leader.
-                duration=root_seconds(ratings(a.role)[2],ratings(d.role)[2])
+                if not prepared and auto_root_roll(token,a.team,a.owner,started,i)>=AUTO_ROOT_CHANCE:
+                    continue
+                seconds=root_seconds if prepared else auto_root_seconds
+                duration=seconds(ratings(a.role)[2],ratings(d.role)[2])
                 self.active[i]=control('止步',frame,duration,a,d)
 
     def expand(self,scene,groups,confused):

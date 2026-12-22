@@ -125,6 +125,7 @@ def held_bases(records):
     return tuple(n)
 
 HQ_PERIOD=15*FPS
+GUANDU_HQ_SECONDS=5
 HQ_LIMIT=200
 # Strongholds that use a place name rather than 本陣. Keep the IDs from
 # each scenario, even if the deployment editor moves its commander.
@@ -154,6 +155,7 @@ class HeadquartersMorale:
     """One clock per army, based solely on continuous enemy HQ ownership."""
     def __init__(self,scene):
         self.home=headquarters(scene)
+        self.period=GUANDU_HQ_SECONDS*FPS if scene.index==208 else HQ_PERIOD
         self.held=[(),()]
         self.due=[None,None]
         self.earned=[0,0]
@@ -185,7 +187,7 @@ class HeadquartersMorale:
                 self.due[side]=None
                 continue
             if self.due[side] is None or not any(j in prior for j in sites):
-                self.due[side]=frame+HQ_PERIOD
+                self.due[side]=frame+self.period
                 continue
             if frame<self.due[side] or pending[side]:continue
             old=result[side]
@@ -202,7 +204,7 @@ class HeadquartersMorale:
                 continue
             # Keep the original phase across skipped samples. Never burst-pay
             # unseen intervals after a long interruption of the observer.
-            self.due[side]+=HQ_PERIOD*(1+(frame-self.due[side])//HQ_PERIOD)
+            self.due[side]+=self.period*(1+(frame-self.due[side])//self.period)
         return tuple(result)
 
     def report(self):

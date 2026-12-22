@@ -12,6 +12,7 @@ from combat_horses import ACTORS, LINK, POSITION, U
 from ladder_ai import IDLE, NONE
 from stratagems import followers
 from vision import clear_path, gate_limit, read_gates
+from retreat_route import siege_gates
 
 STALL = 60   # More than two complete 24-frame decision windows.
 OFFICER_STALL = 36
@@ -145,8 +146,11 @@ def nearby_opponent(field,cmd,live,actors,ab,gates,pool,row,pos,npc,taunt,order)
     if current is not None:
         old=eligible(current)
         if old and (focus is None or not old[0]):return current,False
-    # Do not replace an explicit pursuit with an incidental engagement.
-    choices=(v for j in live if (v:=eligible(j)) and (focus is None or not v[0]))
+    # Prefer the named target. Only a verified close attacker may interrupt
+    # an ordinary pursuit, and a taunted officer never takes this fallback.
+    intercept=field.withdraw_contacts.intercepted.get(q.owner) if focus is not None and not taunt else None
+    choices=(v for j in live if (v:=eligible(j)) and (focus is None or not v[0]
+             or intercept and intercept[0]==focus and live[j][1].slot in intercept[1]))
     best=min(choices,default=None)
     if best:return best[-1],best[-1]!=current
     if current is not None and old and not taunt:return current,False
@@ -288,6 +292,7 @@ class ContactIdle:
                 or not secondary or len(secondary)!=4 or secondary == U.pack(source[1].owner)):
             return
         gates = read_gates(field.scene, read, field.p)
+        gates = siege_gates(field.scene, read, field.p, gates)
         positions = []
         for row in (other, source):
             i, q, k, ident, _ = row

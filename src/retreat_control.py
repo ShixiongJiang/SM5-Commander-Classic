@@ -5,7 +5,8 @@ from confusion import FPS
 from factions import cpu_side
 from orders import Bridge, bases_for, guard, hold, validpoint
 from retreat_route import (cell, centre, gate_key, reroute, start_route,
-                           after_exit, approach_gate, retreat_path, with_walls)
+                           after_exit, approach_gate, retreat_path, with_walls,
+                           needs_gate_guidance)
 
 
 def _view(c,i):
@@ -37,6 +38,32 @@ def cancel_retreat(c,i,*,gate=None,base=None):
 
 def _issue(c,i,base,route,key):
     getattr(c,'gate_wait',{}).pop(i,None)
+    # A previously accepted CPU retreat may lose its destination's doors
+    # while that base is still friendly. Check other reachable safe forts
+    # before converting it to a defense order at a distant sealed doorway.
+    if route and route.stopped and i in c.retiring and i not in c.manual:
+        side=c.side(i)
+        if cpu_side(side,c.status.get('war',{}).get('mode')):
+            from field_commander import refuge_choices
+            gates,held,key=_view(c,i)
+            safe=c.retreat_snapshot(side)
+            if gates is None or safe is None:return
+            pos=c.b.units[i]
+            for dest in refuge_choices(c,side,pos,safe-{base}):
+                alternate=start_route(c.b.scene,gates,held,pos,dest)
+                if alternate and (alternate.stopped or alternate.gate_hold):continue
+                base,route=dest,alternate
+                break
+    # A newly contested destination can change while the formation is
+    # still escaping the old fort. Preserve the exit on that new march.
+    prior=c.detours.get(i)
+    if route is None and prior and prior.avoid and i in c.retiring and not prior.exit_edge:
+        gates,held,key=_view(c,i)
+        if gates is None:return
+        pos=c.b.units[i]
+        if needs_gate_guidance(c.b.scene,gates,held,cell(pos),base,prior.avoid):
+            route=reroute(c.b.scene,gates,held,pos,base,
+                          replace(prior,gates=gate_key(gates),best=None,failed=frozenset()),False)
     _remember(c,i,base,route,key)
     if route and isinstance(c.b,Bridge):
         c.trace_order(i,f'撤退路線 base={base} from={cell(c.b.units[i])} '
@@ -201,7 +228,8 @@ def advance_retreat(c,i,base):
         # returns through the jam. Avoid dozens of one-tile follow-up orders.
         start=cell(pos)
         direct=retreat_path(b.scene,gates,held,start,base)
-        if direct and not any(edge in route.avoid for edge in zip([start]+direct,direct)):
+        if (direct and not any(edge in route.avoid for edge in zip([start]+direct,direct))
+                and not needs_gate_guidance(b.scene,gates,held,start,base,route.avoid)):
             _issue(c,i,base,start_route(b.scene,gates,held,pos,base),key)
             return
     # Repeated stalls can be combat or congestion. Give the engine longer

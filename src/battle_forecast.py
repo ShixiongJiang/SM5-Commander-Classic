@@ -6,7 +6,8 @@ from balance import (STANDARD_HP, ratings, officer, damage_taken, soldier, frequ
 from combat_rules import SOLDIER_SHARE, factors
 from command_points import FPS, UNIT
 from orders import army, bases_for
-from factions import hostile_army, enemies_bases, opponents_of
+from factions import hostile_army, enemies_bases
+from vision import officer_contact, own_officers
 from retreat_speed import multiplier
 from story_ai import free, players
 from story_control import story_locked
@@ -60,9 +61,10 @@ class Front:
             for i in formations:
                 if (i not in c.b.units or i in c.retiring or i in c.sight.inactive
                         or i in c.sight.withdrawing or i in c.stagger):continue
-                # Obtain a visible position first, including when only a
-                # subordinate scout is visible. Never use an unseen position.
-                pos = c.map_position(i, commander.side)
+                # Seeing a detached soldier does not reveal a general's
+                # health, capabilities or the strength of his entire army.
+                pos = (c.map_position(i, commander.side) if side else
+                       officer_contact(c, i, commander.side))
                 if pos is None:continue
                 post = c.posture(i)
                 if not post:continue
@@ -84,10 +86,9 @@ class Front:
         # budget is a kill requirement, never that many living guards.
         _, limit = self.ai.sizes[j]
         count = round(.4 * limit)
-        if (side == 1 or any(self.sc.base_at(*(v*1000 for v in self.c.b.units[i])) == j
-                             for i in self.locals[1,j]) or
-                any(self.c.sight.spotted(q.team, (q.x,q.z), q.y, observer_side=self.ai.side)
-                    for q in self.c.sight.units.get(60+j, ()) if q.team in opponents_of(self.c.b,self.ai.side))):
+        # A scout beyond the wall cannot see a garrison's exact strength.
+        if side == 1 or any(self.sc.base_at(x*1000, z*1000) == j
+                            for x, z in own_officers(self.c, self.ai.side)):
             actual = self.c.status.get('base_soldiers', {})
             count = actual.get(str(j), actual.get(j, count))
         residents = [ratings(self.c.b.roles[i]) for i in self.locals[side,j]
@@ -198,6 +199,19 @@ class Charges:
         front = Front(c,self.ai)
         return any(set(ids)==self.team.keys() for ids,*_ in front.options(self.site,self.team,2))
 
+    def funded(self,c,ids):
+        """A charge costs one order to prepare and one to launch per member.
+
+        Budget both preparations now. Anticipate only income before the
+        team is ready, at the current rate including scenario modifiers.
+        No credit is created: actual dispatch still checks the live wallet.
+        """
+        side=self.ai.side
+        funds=c.points.available(side)-int(self.ai.reserve_retreat)*UNIT
+        if funds<len(ids)*UNIT:return False
+        ready=max(c.posture(i).get('prepare',0) for i in ids)//FPS
+        return funds+ready*c.points.rates[side]>=2*len(ids)*UNIT
+
     def start(self,c,goals,candidates):
         candidates = [i for i in candidates if not story_locked(c,i)]
         if not candidates:return False
@@ -210,6 +224,7 @@ class Charges:
         offers = []
         for j in goals:
             for ids, normal, charged, foe, seconds in front.options(j,candidates,slots):
+                if not self.funded(c,ids):continue
                 # Prefer a single troop, then a key objective, a safer
                 # projected margin and a shorter march.
                 offers.append((len(ids),not front.important(j),-charged/foe,seconds,j,ids))

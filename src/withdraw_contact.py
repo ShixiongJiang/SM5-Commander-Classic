@@ -3,6 +3,7 @@ from collections import defaultdict
 from math import hypot
 
 from stratagems import FPS
+from war_ground import open_line
 
 
 def near(a, b, radius):
@@ -14,9 +15,11 @@ class WithdrawalContacts:
         self.rear = {}
         self.held = {}
         self.diverted = {}
+        self.intercepted = {}
+        self.progress = {}
         self.frame = -1
 
-    def update(self, frame, groups, leaders, retreat, objectives, blocked, posts):
+    def update(self, frame, groups, leaders, retreat, objectives, blocked, posts, *, scene=None, gates=None):
         """Return verified native objectives that need the disengage bit.
 
         A withdrawing officer can get home long before a deputy or a group
@@ -27,7 +30,10 @@ class WithdrawalContacts:
             self.rear.clear()
             self.held.clear()
             self.diverted.clear()
+            self.progress.clear()
+        prior, self.progress = self.progress, {}
         self.frame = frame
+        self.intercepted = {}
         named = {i:j for i,(kind,j) in objectives.items()
                  if kind == 3 and i not in blocked and i not in retreat
                  and i in leaders and j in leaders and leaders[i].team != leaders[j].team}
@@ -39,8 +45,13 @@ class WithdrawalContacts:
         target_ids = set(named.values())
         targets = defaultdict(list)
         rear = {}
+        incoming = defaultdict(list)
         for d in groups.values():
-            if d.owner >= 60 or not d.count:
+            if not d.count:
+                continue
+            if named and d.target >= 0:
+                incoming[d.target].append(d)
+            if d.owner >= 60:
                 continue
             if d.owner in target_ids:
                 targets[d.owner].append(d)
@@ -86,13 +97,45 @@ class WithdrawalContacts:
         for i,j in named.items():
             q = leaders[i]
             key = (q.key, q.team, leaders[j].key, j)
-            if (i in engaged or (i not in distractions and self.diverted.get(i) != key)
-                    or any(near(q, d, max(2500, q.reach)) for d in targets[j])):
+            # A named target can be close in map coordinates but unreachable
+            # across a closed gate. Let the officer answer a local attack even
+            # before the engine has acquired a diversion. Keep the paid order.
+            nearby = [d for d in targets[j] if near(q, d, max(2500, q.reach))]
+            obscured = (nearby and scene is not None and gates is not None and q.node
+                        and all(not open_line(scene, gates, q, d) for d in nearby))
+            override = i not in engaged and (i in distractions or self.diverted.get(i) == key)
+            if not obscured and (not override or nearby):
                 continue
-            diverted[i] = key
-            release[i] = objectives[i]
-            if i in posts:
-                posts[i]['pursuing'] = j
+            if override and not nearby:
+                diverted[i] = key
+            # A stalled pursuing officer can be taking hits while the native
+            # disengage flag suppresses every response (樂進 at 官渡).
+            # Release the flag only for direct attackers while moving. After
+            # two seconds pinned in place allow other close blockers too.
+            # Keep the paid objective and resume once the way is clear.
+            if scene is not None and gates is not None and q.node:
+                watch = prior.get(i)
+                if not watch or watch[0] != key or hypot(q.x-watch[1], q.z-watch[2]) > 350:
+                    watch = key, q.x, q.z, frame
+                self.progress[i] = watch
+                pinned = frame-watch[3] >= 2*FPS
+                candidates = groups.values() if pinned else incoming.get(q.slot, ())
+                close = {d.slot for d in candidates
+                         if d.team != q.team and d.count
+                         and d.owner != j and d.node == q.node
+                         and d.owner not in retreat and d.slot not in rear
+                         and near(q, d, min(1000, q.reach))
+                         and (pinned or near(q, d, d.reach))
+                         and open_line(scene, gates, q, d)}
+                if close:
+                    self.intercepted[i] = (j, close)
+                    if i in posts:
+                        posts[i]['intercepted_by'] = sorted(close)
+                    continue
+            if i in diverted:
+                release[i] = objectives[i]
+                if i in posts:
+                    posts[i]['pursuing'] = j
         self.diverted = diverted
 
         # One native clear applies to the entire formation. Keep it through

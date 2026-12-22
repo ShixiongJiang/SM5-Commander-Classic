@@ -11,6 +11,7 @@ from retreat_route import with_walls
 from story_ai import reserved_adviser
 from story_control import story_locked
 from stratagems import reachable
+from vision import officer_contact
 
 CONTACT = 4.
 RECALL = 18.
@@ -48,9 +49,9 @@ def assess(c, ai, rows, human):
     enemies = set()
     for j in hostile_army(b, side):
         if j not in b.units or j in c.hidden or withdrawing(c, c.status, j):continue
+        if officer_contact(c, j, side) is None:continue
         d = chief(c, j)
-        if (d and nearby(c.sight, src, d, CONTACT) and c.visible(j, side)
-                and c.sight.spotted(d.team, (d.x,d.z), d.y, observer_side=side)):
+        if d and nearby(c.sight, src, d, CONTACT):
             enemies.add(j)
     if not enemies:return
     injured = (row or {}).get('hp', 1000) <= 650

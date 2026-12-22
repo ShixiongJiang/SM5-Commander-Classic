@@ -10,6 +10,7 @@ from math import isfinite
 from struct import Struct,pack,unpack_from
 from independent import writable
 from orders import writebytes,Z
+from vision import last_commander
 
 FIRST=0x188
 SPRITE=Struct('<III16sI4fI')
@@ -113,6 +114,7 @@ def supply_points(ctrl,side):
 
 def seen_by(sight,side,q):
     """The selected army must see a scout itself, even in a three-way fight."""
+    if last_commander(sight,getattr(q,'owner',None),side) is q:return q
     point=(q.x,q.z)
     if len(getattr(sight,'sides',()))>2:
         return sight.spotted(q.team,point,q.y,observer_side=side)

@@ -44,7 +44,7 @@ import follow_view
 import panel_radar
 import wall_targets
 import strategy_points as planning
-from rockfall import ROCK_LIMIT,ROOT_LIMIT
+from rockfall import ROCK_LIMIT,ROOT_LIMIT,AUTO_ROOT_CHANCE,AUTO_ROOT_LIMIT
 import command_points as military
 import factions
 
@@ -1205,13 +1205,16 @@ class Menu:
                 side=self.event_label(fire)[0]
                 notice=side+' '+DATA[fire['role']]['name']+' '+self.phase(fire)
                 colour=FLAME
-            elif not notice and any(self.seen(i) for i in getattr(self.ai,'stagger',{})):
-                known=[i for i in self.ai.stagger if self.seen(i)]
+            elif not notice and (known:=[i for i in getattr(self.ai,'stagger',{}) if self.seen(i)]):
+                # Linked squads and assigned escorts mirror the formation's lock.
+                # Count visible formations without looking up a hidden leader's status.
+                attached=schemes.followers(getattr(self.game,'scene',None))
+                count=len({attached.get(i,i) for i in known})
                 j=max(known,key=lambda j:self.ai.stagger[j][0])
                 left=self.ai.stagger[j][0]
                 kinds={self.debuff(i) for i in known}
                 label=self.debuff(j) if len(kinds)==1 else '受制'
-                notice='%s%d隊 %d秒'%(label,len(known),(left+FPS-1)//FPS)
+                notice='%s%d隊 %d秒'%(label,count,(left+FPS-1)//FPS)
                 colour=PURPLE
             elif not notice:
                 notice=('待傳達' if self.ai.jobs or self.game.pending else
@@ -1314,7 +1317,7 @@ class Menu:
                 '挑釁使敵將追擊施計者，離間使其反攻友軍，偽報須再點地圖指定去處。',
                 '火計準備限據點或森林，落石準備限高地或崖頂。各耗 2 策略點，威力與時長看智和個性。',
                 '原地準備 30 秒，移動、接戰或遭射擊台攻擊即中斷且不退點。就緒後可離開，敵入即發。',
-                f'落石最長 {ROCK_LIMIT} 秒，止步最長 {ROOT_LIMIT} 秒，敵將智越高越短。受控或混亂時無法受令。',
+                f'落石最長 {ROCK_LIMIT} 秒。準備計策止步最長 {ROOT_LIMIT} 秒，特殊技 {AUTO_ROOT_CHANCE:.0%}、最長 {AUTO_ROOT_LIMIT} 秒。受控或混亂時無法受令。',
                 '暫停不回復。劇情命令免費，執行時不受令。傳達前失效退還軍令，識破仍耗策略點。',
                 f'撤退準備 2～10 秒只守不攻。移速 +{speed_rules.RETREAT_RATE-1:.0%}，脫兔 +{speed_rules.HARE-1:.0%}。統越高，準備越快、減防越少。',
                 '主將體力 >60%，脫戰後在己方據點點「突擊準備」。部分武將可在野外準備。',

@@ -1,4 +1,4 @@
-"""Validated, fixed-length neutral reinforcement cue for SM5 Guandu 208.
+"""Validated, fixed-length reinforcement and morale edits for SM5 Guandu 208.
 
 Pure functions. Reads and writes of the staged record belong to deployment.py.
 Only use when the stock role 38 in reinforcement slot 13 has been replaced.
@@ -10,6 +10,15 @@ SIZE = 46872
 # Include header offsets, event conditions, text, missions and final padding.
 STOCK = "0baac4290e176231030bea0600401322b40efd654eb90dfaad2c27a8fc5b13c6"
 NEUTRAL = "af5e1d9a41bbd30acc832197b392af904fef660794f7b9e172a07525e799e679"
+# Accept only the exact old +800 event envelope for journal recovery.
+PREVIOUS_800 = "daa1c79ea8a6f65c9af6fab23415f0399e8cabe6c9466ea86650cd6348f98635"
+WUCHAO_MORALE = 400
+
+# Byte offsets of the amount in the last [310, 0, amount, 1] action on
+# branch 1 of e89 (白馬), e91 (延津) and e112 (烏巢). These positions apply
+# only to the fingerprinted NEUTRAL record, after the arrival cue edit.
+_AMOUNTS = (29208, 29592, 35360)
+_ORIGINAL = (-30, -30, 120)
 
 
 def _envelope(raw):
@@ -18,12 +27,53 @@ def _envelope(raw):
     return scenario.sha(raw[:200]+raw[4808:])
 
 
+def _morale(raw, *, reverse=False):
+    if type(WUCHAO_MORALE) is not int or not 0 <= WUCHAO_MORALE <= 1000:
+        raise ValueError("Invalid Wuchao morale amount")
+    old, new = _ORIGINAL, (0, 0, WUCHAO_MORALE)
+    if reverse:
+        old, new = new, old
+    out = bytearray(raw)
+    for pos, expected, amount in zip(_AMOUNTS, old, new):
+        if out[pos-8:pos+8] != scenario.pack(310, 0, expected, 1):
+            raise ValueError("Unexpected Guandu morale action")
+        # e96 still needs the completion flags of e89 and e91. Keep the
+        # native branches, messages, normal base losses and flag updates.
+        out[pos:pos+4] = scenario.pack(amount)
+    return bytes(out)
+
+
 def is_neutral(raw):
-    """Only the exact neutral envelope. The caller must check the row journal."""
-    return _envelope(raw)==NEUTRAL
+    """Recognize the previous release and this exact staged revision.
+
+    Undo only the three expected amounts, then check the complete original
+    neutral fingerprint. The deployment journal separately guards the rows.
+    """
+    signature = _envelope(raw)
+    if signature in (NEUTRAL, PREVIOUS_800):
+        return True
+    if signature is None:
+        return False
+    try:
+        return _envelope(_morale(raw, reverse=True)) == NEUTRAL
+    except ValueError:
+        return False
 
 
 def neutral_208(raw):
+    """Stage the saved Guandu deployment without modifying the input archive."""
+    if _envelope(raw) == PREVIOUS_800:
+        # Normalize just the three known amounts, retaining the deployment rows.
+        restored = bytearray(raw)
+        for pos, amount in zip(_AMOUNTS, _ORIGINAL):
+            restored[pos:pos+4] = scenario.pack(amount)
+        raw = bytes(restored)
+    if _envelope(raw) not in (STOCK, NEUTRAL) and is_neutral(raw):
+        return bytes(raw)
+    return _morale(_reinforcement(raw))
+
+
+def _reinforcement(raw):
     """Preserve all event IDs, branches and tests. Remove 甄宓 presentation."""
     signature = _envelope(raw)
     if signature == NEUTRAL:
@@ -69,6 +119,6 @@ def neutral_208(raw):
     out = scenario.archive(p)
     if len(out) != len(raw) or out[43488:] != raw[43488:]:
         raise ValueError("Guandu archive boundaries changed")
-    if not is_neutral(out) or out[200:4808]!=raw[200:4808]:
+    if _envelope(out)!=NEUTRAL or out[200:4808]!=raw[200:4808]:
         raise ValueError("Unexpected Guandu event or deployment changes")
     return out

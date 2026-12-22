@@ -170,10 +170,15 @@ def retreat_path(scene,gates,held,start,base,blocked=()):
     changes the waypoint requested of the engine, never collision or sight.
     """
     steps=path(scene,gates,held,start,base,blocked)
-    if steps or not gates or not all(0<t<96 for t in start):return steps
+    if not gates or not all(0<t<96 for t in start):return steps
     node=scene.grid[96*start[1]+start[0]]
-    if scene.cells.get(node) in held or not any(d[3]==2 for d in gates.get(node,())):return []
-    return path(scene,gates,held,start,base,blocked,outbound=node)
+    if scene.cells.get(node) in held or not any(d[3]==2 for d in gates.get(node,())):return steps
+    # A breach is reliable, but a legal outbound door can save a trip
+    # around the entire river. Never let this exception grant entry.
+    x,z=scene.forts[base]
+    if steps and len(steps)<=2*(abs(x-start[0])+abs(z-start[1])):return steps
+    short=path(scene,gates,held,start,base,blocked,outbound=node)
+    return short if not steps or (short and 2*len(short)<len(steps)) else steps
 
 def leg(start,steps):
     """Stop at the next bend. SM5 takes over again on the last straight."""
@@ -371,6 +376,32 @@ def approach_gate(scene,gates,held,pos,base,route):
     return Recovery(point,(start,steps[0]),0,route.failed,gate_key(gates),
                     legs=1,exit_edge=edge,best=len(steps),avoid=route.avoid)
 
+def needs_gate_guidance(scene,gates,held,start,base,avoid):
+    """Would the shortest terrain shortcut cross back into a fort or a closed door?
+
+    Use that shortcut for diagnosis only. Every issued point comes from
+    retreat_path with the current gate and wall restrictions.
+    """
+    if not gates or not avoid:return False
+    def region(p):return scene.grid[p[1]*96+p[0]]
+    forts={region(q) for p,q in avoid if region(p)!=region(q) and region(q) in gates}
+    if not forts:return False
+    shortcut=path(scene,{},held,start,base)
+    # Native approach to the destination fort can use its own open door.
+    # Only previously cleared gates and intermediate obstacles matter here.
+    return not shortcut or any(region(q) in forts or
+                               (scene.cells.get(region(q))!=base and not allowed(scene,gates,held,p,q))
+                               for p,q in zip([start]+shortcut,shortcut))
+
+
+def guided_leg(scene,gates,start,steps,avoid):
+    # A long waypoint along the edge of a fort lets the engine cut
+    # straight back through its entrance. Keep the next bend in reach.
+    if any(scene.grid[q[1]*96+q[0]] in gates for _,q in avoid):
+        steps=steps[:5]
+    return leg(start,steps)
+
+
 def after_exit(scene,gates,held,pos,base,route):
     """After a detour, don't cross back through the door we just cleared."""
     start=cell(pos)
@@ -379,14 +410,18 @@ def after_exit(scene,gates,held,pos,base,route):
     avoid=route.avoid|{(outside,inside)}
     if not route.failed and not route.avoid:
         direct=retreat_path(scene,gates,held,start,base)
-        if not any(edge in avoid for edge in zip([start]+direct,direct)):
+        # An outbound-only door cannot pull the unit back. At a breached
+        # or friendly gate keep steering if native routing would recross.
+        back=allowed(scene,gates,held,outside,inside)
+        if (not any(edge in avoid for edge in zip([start]+direct,direct))
+                and not (back and needs_gate_guidance(scene,gates,held,start,base,avoid))):
             return start_route(scene,gates,held,pos,base)
     steps=retreat_path(scene,gates,held,start,base,avoid)
     if not steps:
         # The state of a gate can change during a crossing. A real dead
         # end must never permanently forbid the only remaining way out.
         return start_route(scene,gates,held,pos,base)
-    return Recovery(leg(start,steps),(start,steps[0]),0,frozenset(),gate_key(gates),
+    return Recovery(guided_leg(scene,gates,start,steps,avoid),(start,steps[0]),0,frozenset(),gate_key(gates),
                     legs=route.legs+1,exit_edge=exit_edge(scene,gates,start,steps),
                     best=len(steps),avoid=avoid)
 
@@ -467,7 +502,7 @@ def reroute(scene,gates,held,pos,base,previous=None,stuck=True):
         failed=frozenset()
         steps=direct
     edge=exit_edge(scene,gates,start,steps)
-    point=leg(start,steps)
+    point=guided_leg(scene,gates,start,steps,avoid)
     if stuck and point!=dest and dist(start,point)>2:point=steps[1]
     tried=previous.tried|{previous.point} if previous and not progress else frozenset()
     if stuck and not edge and len(direct)>best:

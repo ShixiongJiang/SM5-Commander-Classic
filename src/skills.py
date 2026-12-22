@@ -17,7 +17,7 @@ from character_actions import Reactions
 from gold_command import CommandTraits,SHENJIANG_CHANCE,SHENJIANG_SECONDS
 from campaign_traits import ArmyTraits,RULES as ARMY_RULES
 from special_upgrades import load_techniques
-from rockfall import ROCK_LIMIT,rock_seconds
+from rockfall import AUTO_TARGETS,ROCK_LIMIT,rock_seconds
 
 FPS=60
 RADIUS=2650
@@ -467,6 +467,7 @@ class Cast:
     musou_elapsed:int=0
     separate_musou:bool=False
     normal_interval:int=INTERVAL
+    rock_targets:set=field(default_factory=set)
 
     def check_musou(self,fast,elapsed):
         """Advance on engaged frames only. Never restart the opening on re-entry."""
@@ -726,6 +727,7 @@ class Skills:
                 # later must never grant a second native activation.
                 src=groups[slot]
                 c.started=frame
+                c.rock_targets.clear()
                 c.remote=offscreen(src) or offscreen(d)
                 c.fire_site=c.fire_forest=None
                 c.forest_clock=()
@@ -763,7 +765,8 @@ class Skills:
                 spread=c.extra_squads if c.phase==SPECIAL else tactics.reaction(q,'spread')
                 if extra or spread:
                     radius,limit,_=special_area_stats(q.role)
-                    row.update(radius=min(2400,radius+extra),squads=min(4,limit+spread))
+                    row.update(radius=min(2400,radius+extra),
+                               squads=AUTO_TARGETS if row['skill']=='落石' else min(4,limit+spread))
             if row['skill']==FIRE:
                 active=c.phase==SPECIAL and bool(c.impact) and c.impact[-1]==q.key
                 # A pending cast can leave view while the actor is busy.
@@ -877,6 +880,27 @@ class Skills:
             if hp is None or hp<=11 or not d.active&1 and d.actor!=150:continue
             # Prefer a nearby general over a deputy in the targeted formation.
             victims.append((d.owner!=target[0],not is_general(d),bool(d.sub),d.key!=target,distance,d.slot))
+        if skill=='落石' and getattr(c,'origin',None) is None:
+            # Reserve at most two independent formations for the whole cast.
+            # Officers and their soldiers share a place, even across streaming
+            # transitions. A formation that leaves the impact area cannot be
+            # replaced by a third one. Paid traps retain the per-pulse rules.
+            from stratagems import followers
+            attached=followers(getattr(tactics,'scene',None))
+            def parent(j):
+                owner=groups[j].owner
+                return attached.get(owner,owner)
+            if len(c.rock_targets)<AUTO_TARGETS:
+                candidates=list(squads.values())
+                if self.last>=c.ready:candidates.extend(victims)
+                priority=attached.get(target[0],target[0])
+                ranks={(parent(v[-1])!=priority,v[-2],parent(v[-1])) for v in candidates}
+                for _,_,owner in sorted(ranks):
+                    c.rock_targets.add(owner)
+                    if len(c.rock_targets)>=AUTO_TARGETS:break
+            victims=[v for v in victims if parent(v[-1]) in c.rock_targets]
+            squads={k:v for k,v in squads.items() if parent(v[-1]) in c.rock_targets}
+            limit=AUTO_TARGETS
         for *_,j in sorted(squads.values())[:limit]:
             if skill==FIRE and fireproof(tactics,groups[j]):continue
             key=formation(groups[j])

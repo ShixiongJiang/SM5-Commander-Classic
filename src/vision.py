@@ -42,7 +42,8 @@ def boundary_open(doors,other,x,z):
 
 def gate_limit(grid,gates,start,end):
     """Fraction of this segment before the first wall, in either direction."""
-    if not gates:return 1.
+    blocked=getattr(gates,'blocked',None)
+    if not gates and not blocked:return 1.
     x,z=start
     tx,tz=end
     if not (0<=x<96 and 0<=z<96 and 0<=tx<96 and 0<=tz<96):return 0.
@@ -56,8 +57,11 @@ def gate_limit(grid,gates,start,end):
     while i!=a or j!=b:
         u=(i+(sx>0)-x)/dx if i!=a else 2.
         v=(j+(sz>0)-z)/dz if j!=b else 2.
+        old=(i,j)
         if u<=v:i+=sx
         if v<=u:j+=sz
+        if blocked and (old,(i,j)) in blocked:
+            return max(0.,min(u,v,1.-1e-9))
         other=grid[96*j+i]
         if other==node:continue
         t=min(u,v)
@@ -107,6 +111,63 @@ def inactive_scouts(scene,rows,chiefs,retreat):
         if parent in inactive or parent not in chiefs:inactive.add(i)
     return inactive
 
+def _pending(scene, word):
+    """Dormant native arrivals can have zero HP until the spawn event."""
+    models = getattr(scene, 'models', {})
+    for i, row in getattr(scene, 'roster', {}).items():
+        if not (2 <= i < 60 and row[6]):
+            continue
+        r = 0x2b8 + i*248
+        # Bit 0 is pending. Defeated (2), departed (4), player replacements
+        # and unused entries must not keep an army hidden indefinitely.
+        if (word(r+68) & 7 == 1 and word(r+32) == i
+                and word(r+48) == models.get(row[12], row[12])):
+            yield i, word(r+40)
+
+
+def _last_chiefs(view, pending, active=None):
+    """Derive the last field formation from one complete army snapshot.
+
+    A partial sample of scouts cannot establish that the rest are gone.
+    Independent replays pass pending slot IDs or a slot-to-army mapping.
+    """
+    sc = view.scene
+    chiefs = getattr(sc, 'chiefs', {})
+    if pending is None or not chiefs:
+        return {}
+    roster = sc.roster
+    heads = {s: {} for s in chiefs}
+    attached = set(getattr(sc, 'escorts', ())) | set(getattr(sc, 'linked', ()))
+    for i in pending:
+        row = roster.get(i)
+        if not (row and 2 <= i < 60 and i not in attached and row[12] in ROLES):
+            continue
+        side = pending.get(i) if hasattr(pending, 'get') else row[1]
+        if side in heads:
+            heads[side][i] = None
+    for i, scouts in view.units.items():
+        if (i not in roster or not 2 <= i < 60 or i in attached or i in view.inactive
+                or active is not None and i not in active
+                or roster[i][12] not in ROLES):
+            continue
+        for q in scouts:
+            if not q.sub and q.officer_alive and q.role in ROLES and q.team in heads:
+                heads[q.team][i] = q
+                break
+    return {i: q for side, i in chiefs.items()
+            if len(heads[side]) == 1 and (q := heads[side].get(i)) is not None
+            and roster[i][12] == q.role}
+
+
+def last_commander(view, i, side):
+    """A public marker for hostile commanders, never a physical scout."""
+    chief = getattr(view, 'last_chiefs', {}).get(i)
+    if (chief and chief.team in opponents_of(view, side)
+            and (i not in view.inactive or i in view.withdrawing)):
+        return chief
+    return None
+
+
 def read_scouts(b):
     """Live squad centres, including ordinary soldiers and base guards."""
     data=b.read(b.roster-0x2b8,0x35200)
@@ -143,10 +204,21 @@ def read_scouts(b):
     gates=read_gates(b.scene,b.read,b.roster-0x2b8)
     if not rows or gates is None or not b.current():return None
     view=Vision(b.scene,rows,gates,inactive_scouts(b.scene,rows,chiefs,departed))
+    # A defeated auxiliary slot can be reused by an unrelated native squad.
+    # Apply the same ownership checks as Bridge.refresh, without changing
+    # physical sightings of anything currently walking on the battlefield.
+    active=chiefs
+    if getattr(b.scene,'extra',None):
+        from independent import live
+        active={i for i in chiefs if i < 36 or live(b.scene,i,data,0x2b8+i*248)}
+    view.last_chiefs=_last_chiefs(view,dict(_pending(b.scene,word)),active)
     if retreat:view.exclude_retreats(b.scene,retreat)
     if getattr(b,'approaches',None) and b.frame:
         from story_approach import snapshot
         view.story_frame=snapshot(b,data,chiefs)
+        if getattr(b.approaches,'water',None):
+            from story_approach import water_control
+            view.water_held=water_control(b.scene,data,active-departed)
     view.relations=word(24)
     owned={j:side for side,key in enumerate(('friendly_bases','enemy_bases','yellow_bases')) for j in getattr(b,key,())}
     return view.add_bases(b.scene,owned)
@@ -165,8 +237,48 @@ def clear_path(grid,x,z,tx,tz,distance):
 
 from factions import three_way, opponents_of
 
+def own_officers(c, side):
+    """Locations where this army has an active officer to report local state."""
+    view = getattr(c, 'sight', None)
+    sides = getattr(view, 'sides', ())
+    if not 0 <= side < len(sides):
+        return
+    for q in sides[side]:
+        if (q.owner >= 60 or q.team != side or q.sub or not q.officer_alive
+                or q.owner in view.inactive or q.role != c.b.roles.get(q.owner)
+                or (q.role not in ROLES and not 345 <= q.role <= 349)):
+            continue
+        yield q.x, q.z
+
+
+def officer_contact(c, i, side, fallback=None):
+    """Require officer sight or a confirmed last commander before targeting.
+
+    The panel's map marker may be a trailing squad. That alone must not grant
+    its distant commander as a target or reveal the commander's combat stats.
+    With no live sight interface an offline caller can supply its scout sample.
+    """
+    b, view = c.b, getattr(c, 'sight', None)
+    if i not in b.units or i in getattr(c, 'hidden', ()):return None
+    position = getattr(c, 'map_position', None)
+    if hasattr(b, 'sight') and (not getattr(c, 'frame', 0) or not hasattr(view, 'spotted')):
+        return None
+    if view is None or not hasattr(view, 'spotted'):
+        return position(i, side) if position else fallback
+    if i in view.inactive and i not in view.withdrawing:return None
+    if position and position(i, side) is None:return None
+    from factions import native_side
+    team = native_side(i)
+    public = last_commander(view, i, side)
+    for q in view.units.get(i, ()):
+        if (not q.sub and q.officer_alive and q.team == team
+                and (q is public or view.spotted(team, (q.x, q.z), q.y, observer_side=side))
+                and q.role == b.roles.get(i)):
+            return q.x, q.z
+    return None
+
 class Vision:
-    def __init__(self,scene,rows,gates=None,inactive=()):
+    def __init__(self,scene,rows,gates=None,inactive=(),*,pending=None):
         self.grid=scene.grid
         self.gates=gates or {}
         self.scene=scene
@@ -188,6 +300,7 @@ class Vision:
                 if ranges(q)[0]>RANGE:self.extended[q.team].append(q)
                 else:self.buckets[q.team].setdefault((int(q.x/RANGE),int(q.z/RANGE)),[]).append(q)
             self.units.setdefault(q.owner,[]).append(q)
+        self.last_chiefs = _last_chiefs(self, pending)
     def add_bases(self,scene,ownership):
         self.bases=tuple({} for _ in self.sides)
         self.observed.clear()

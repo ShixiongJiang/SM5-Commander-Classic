@@ -6,9 +6,11 @@ from command_points import UNIT
 from orders import Offline,army,bases_for
 from stratagems import COSTS,PREPARATIONS,FPS,RANGE,odds,reachable,valid_point
 from strategy_orders import targets
+from vision import officer_contact
 from story_ai import reserved_adviser
 from story_control import story_locked
-from factions import cpu_side, opponents_of, hostile_army, enemies_bases, native_side, three_way
+from commander_rescue import scripted
+from factions import cpu_side, opponents_of, hostile_army, enemies_bases, native_side
 
 
 def diversion(scene,origin,danger,gates,held):
@@ -29,17 +31,46 @@ def diversion(scene,origin,danger,gates,held):
 def visible_chiefs(c,human,side=1):
     seen={}
     for j in hostile_army(c.b,side):
-        enemy=native_side(j)
-        if (j in human or j in c.stagger or j in c.hidden or j not in c.b.units
-                or j in c.sight.inactive or j in c.sight.withdrawing or not c.visible(j,side)):continue
-        # The panel may have spotted just a distant detachment. Do not
-        # infer the location of an unseen commander from that contact.
-        for q in c.sight.units.get(j,()):
-            if (not q.sub and q.team==enemy and q.officer_alive and c.b.roles.get(j)==q.role and
-                    c.sight.spotted(enemy,(q.x,q.z),q.y,observer_side=side)):
-                seen[j]=(q.x,q.z)
-                break
+        if j in human or j in c.stagger or j in c.sight.inactive or j in c.sight.withdrawing:continue
+        point=officer_contact(c,j,side)
+        if point is not None:seen[j]=point
     return seen
+
+
+def approach(c,commander,seen):
+    """Estimate approach from consecutive *visible* samples, scoped to one army."""
+    last=getattr(commander,'strategy_scouts',{})
+    commander.strategy_scouts={i:(c.token,c.frame,c.b.roles[i],p) for i,p in seen.items()}
+    return {i:(pos,(c.frame-frame)/FPS) for i,(token,frame,role,pos) in last.items()
+            if token==c.token and i in seen and c.b.roles.get(i)==role
+            and 0<c.frame-frame<=5*FPS}
+
+
+def safe_setup(c,point,site,kind,seen,tracks,stock,priority):
+    """Spend two points only if an approach can still be trapped in time."""
+    from strategy_traps import PREP_TIME,ROCK_REACH
+    from battle_forecast import MARCH_SPEED
+    # Approximate entry distance. A visible enemy already crossing the
+    # boundary cannot be hit merely by arming the trap underneath him.
+    radius=ROCK_REACH if kind=='落石準備' else 3.
+    opportunity=False
+    for j,p in seen.items():
+        gap=dist(point,p)
+        if gap>25.:continue
+        if kind=='火計準備' and site is not None and c.b.scene.base_at(p[0]*1000,p[1]*1000)==site:
+            return False
+        if j in tracks:
+            before,seconds=tracks[j]
+            speed=(dist(before,point)-gap)/seconds
+            if speed<.05:continue
+        else:
+            # One sighting is insufficient to assume a slow attacker.
+            speed=MARCH_SPEED
+        eta=(gap-radius)/speed
+        if eta<=PREP_TIME/FPS:return False
+        if eta<=90.:opportunity=True
+    # Unobserved contact is possible. Cover a key base only with surplus.
+    return opportunity or (priority and stock>=COSTS[kind]+1)
 
 
 def prepare(c,commander,rows,stop,human,side,seen,available):
@@ -47,6 +78,7 @@ def prepare(c,commander,rows,stop,human,side,seen,available):
     options=c.status.get('trap_eligibility')
     if not options or available<min(COSTS[k] for k in PREPARATIONS):return
     from skills import SKILL_TYPES
+    tracks=approach(c,commander,seen)
     sc=c.b.scene
     armed=[row for row in c.status.get('trap_preparations',{}).values()
            if row.get('command_side',row['team'])==side]
@@ -77,7 +109,7 @@ def prepare(c,commander,rows,stop,human,side,seen,available):
         if not nearby and available<3 and rear>18.:continue
         zhi=ratings(row['role'])[2]
         for kind in PREPARATIONS:
-            if state.get(kind)!='':continue
+            if COSTS[kind]>available or state.get(kind)!='':continue
             if any(r['kind']==kind and (site is not None and r.get('site')==site
                      or r.get('point') and dist(point,r['point'])<4.) for r in armed):continue
             if kind=='落石準備':
@@ -89,6 +121,8 @@ def prepare(c,commander,rows,stop,human,side,seen,available):
             else:
                 relevant=nearby
                 if not relevant and not owned and (available<3 or rear>18.):continue
+            key=owned and (site in commander.objectives or commander.sizes[site][1]>=180 or available>=4 and rear<=18.)
+            if not safe_setup(c,point,site,kind,seen,tracks,available,key):continue
             if not c.strategy_allowed(side,i,kind,automatic=side!=0):continue
             score=6.+4.*(zhi/100.)**3+2.*min(3,len(relevant))
             if SKILL_TYPES.get(row['role'])==kind[:-2]:score+=1.
@@ -114,16 +148,19 @@ def choose(c,commander,rows,stop,human,side=1):
             if q.owner-60 in held and c.sight.spotted(enemy,(q.x,q.z),q.y,observer_side=side)]
     choices=[]
     adviser=reserved_adviser(c,side)
+    leaders={k:b.units[k] for k in getattr(c,'advisers',{}).get(side,())
+             if k in b.units and k in army(side)}
     for i,row in rows.items():
         if (i not in army(side) or i in stop or i in human or i in c.manual or story_locked(c,i)
                 or i in commander.preparing or i in commander.blocked
                 or i in c.assaults or i in c.strategy_pending or i in c.plans or i in c.assignments
                 or i not in b.units or row['role']!=b.roles.get(i) or row['hp']<400
                 or not c.posture(i).get('general') or c.story and i in c.story.preparing):continue
+        if i in commander.charges.team or scripted(c,commander,i):continue
         origin=b.units[i]
         lead,brave,zhi,_=ratings(row['role'])
         for j in targets(c,side,i,automatic=side!=0):
-            if j not in seen:continue
+            if j not in seen or story_locked(c,j):continue
             p=seen[j]
             gap=dist(origin,p)
             if gap>RANGE:continue
@@ -143,6 +180,10 @@ def choose(c,commander,rows,stop,human,side=1):
             friends=[point for k,point in seen.items() if k!=j and k in army(victim_side) and dist(point,p)<=2.65]
             nearby=friends+[point for team,point in guards if team==victim_side and dist(point,p)<=2.65]
             score=value*threat
+            danger_to_staff=any(dist(p,pt)<=2.65 for pt in leaders.values())
+            if danger_to_staff:score*=1.4
+            if not (defending or contact or danger_to_staff or enemy.get('surge_end',0)>c.frame
+                    or site in held or nearby or available>=3):continue
             if nearby:
                 # A tight enemy formation can hurt itself immediately.
                 closest=min(dist(p,q) for q in nearby)
@@ -158,6 +199,10 @@ def choose(c,commander,rows,stop,human,side=1):
                 # A healthy frontline officer can draw an isolated opponent.
                 support=sum(k!=i and k in army(side) and k in b.units and dist(b.units[k],origin)<2.65 for k in rows)
                 strength=(brave+lead)/200.+.2*min(2,support)
+                if i in leaders:continue
+                if any(dist(origin,pt)<2.65 and dist(p,pt)>2.65 for pt in leaders.values()):continue
+                if not support and (row['hp']<700 or
+                        c.posture(i).get('soldiers',0)+20<enemy.get('soldiers',0)):continue
                 if contact or site in held or strength>=.75:
                     choices.append((score*strength,i,j,'挑釁',None))
     # If the best target is worth saving for, keep the points. A comparable
@@ -192,7 +237,13 @@ def consider(c,commander,rows,stop,human):
             or points is None or points.available(side)<min(COSTS.values())*UNIT or
             not c.sight or not c.token or c.token!=c.status.get('token') or
             abs(c.frame-c.status.get('frame',0))>FPS or commander.pending):return False
-    if c.strategy_pending and (not three_way(c.b) or any(i in army(side) for i in c.strategy_pending)):return False
+    # Each army owns its own strategy wallet and pending casts.
+    if any(i in army(side) for i in c.strategy_pending):return False
+    # A funded, ready coordinated launch should be revalidated this turn
+    # before another discretionary cast consumes the decision window.
+    team=commander.charges.team
+    if (team and c.points and c.points.available(side)>=len(team)*UNIT
+            and all(i in commander.preparing and c.assault_ready(i) for i in team)):return False
     plan=choose(c,commander,rows,stop,human,side=side)
     if not plan:return False
     _,i,kind,goal=plan

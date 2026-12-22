@@ -328,6 +328,7 @@ class Command:
         self.standing={}
         self.surge_attack={}
         self.surge_defense={}
+        self.opening_defense={}
         self.line={}
         self.battle=getattr(tactics,'battle',None)
         self.nearby=tactics.numbers if tactics is not None else local_numbers(groups)
@@ -459,6 +460,10 @@ class Command:
         return 1.-max(0.,min(.60,self.confusion[q.owner].reduction)) if self.locked(q) else 1.
     def retreat_defense(self,q):
         return self.withdrawal_defense.get(q.owner,1.)
+    def ordinary_defense(self,q):
+        # Applied after the native ceiling. Tower-only corrections keep their
+        # own retreat rule and never debit opening exposure a second time.
+        return self.retreat_defense(q)*self.opening_defense.get(q.slot,1.)
     def standing_factor(self,q):
         return self.standing.get(q.owner if q.owner<60 else (q.owner,q.slot),1.)
     def refresh_attack_windows(self,initial=False):
@@ -510,7 +515,7 @@ class Command:
         normal=1.+(bonus-penalty)/100.
         return normal*standing
     def defense_factor(self,q,*,officer=True):
-        defense=self.readiness(q)*self.inspiration(q,True,officer=officer)*self.retreat_defense(q)
+        defense=self.readiness(q)*self.inspiration(q,True,officer=officer)*self.ordinary_defense(q)
         return defense/(1.-self.formation_guard.get(q.slot,0.)) if officer else defense
     def outgoing_scales(self,q):
         if self.attacker_scales is None:

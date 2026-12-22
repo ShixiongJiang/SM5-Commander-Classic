@@ -1,7 +1,8 @@
 """Offer live friendly commanders to SM5's generic player approach tests.
 
-The original interpreter still evaluates the complete event. Only its subject
-number changes, in the current battle's condition data. ID 36 remains the
+The original interpreter still evaluates the complete event. Normally only the
+subject number changes. In 231 the water objective also uses the verified
+formation leaders to qualify native area checks in the current battle. ID 36 remains the
 default. In particular, IDs 0/1 in character-specific scenes, player actions,
 away checks, event flags, script queues and the archive are never rewritten.
 """
@@ -181,10 +182,53 @@ def select(groups, frame, nodes):
     return edits
 
 
+def water_fields(scene):
+    """Find only the exact neutral subgroups generated for this deployment."""
+    if scene.index != 231:
+        return {}
+    import fancheng231 as fan
+    rule = fan.water_rule()
+    fields = {}
+    for j in (16, 17, 27):
+        w = ints(scene.events[j])
+        gate = fan.water_gate(rule, j == 17)
+        end = 8 + (w[3] - w[2]) // 4
+        # The subgroup must be the last condition, never part of an action.
+        k = end - len(gate)
+        if k < 12 or w[k:end] != gate:
+            return {}
+        fields[j] = k
+    return fields
+
+
+def water_control(scene, data, leaders):
+    """Use the first, living officer group only, even for an unseen enemy.
+
+    Leaders were checked against the formation table in vision.read_scouts.
+    The area belongs to the officer's own group, not the current march head.
+    Read allegiance from this frame, including defections. Pass only a bool
+    to the event handler, never add an enemy to the AI's observations.
+    """
+    import fancheng231 as fan
+    checks = fan.water_rule().zones(scene.grid)
+    zones = set()
+    for i in leaders:
+        if not fan.primary(scene, i):
+            continue
+        r = 0x2b8 + 248*i
+        slot = unpack_from('<H', data, r+188)[0]
+        group = 0x5020 + 616*slot
+        side = unpack_from('<I', data, r+40)[0]
+        node = unpack_from('<I', data, group+72)[0]
+        zones.add((side, node))
+    return fan.secured(checks, zones)
+
+
 class Approaches:
     def __init__(self, b):
         self.start = b.start
         self.events = clauses(b.scene)
+        self.water = water_fields(b.scene)
         self.cells = {r[3:6] for groups in self.events.values()
                       for tree, _ in groups for _, r in leaves(tree) if r[0] == 130}
         self.owned = {}
@@ -216,6 +260,7 @@ class Approaches:
             # Retrying a stage can reuse its address with a fresh event table.
             self.owned.pop(j, None)
             old = {}
+        defaults = ints(stock)
         expected = bytearray(stock)
         for k, owner in old.items():
             expected[4*k:4*k+4] = pack(owner)
@@ -223,14 +268,14 @@ class Approaches:
             return
         owned = self.owned.setdefault(j, {})
         for k in sorted(old.keys() | wanted.keys()):
-            before = old.get(k, PLAYER)
-            after = wanted.get(k, PLAYER)
+            before = old.get(k, defaults[k])
+            after = wanted.get(k, defaults[k])
             if before == after:
                 continue
             if b.read(address+4*k, 4) != pack(before):
                 return
             b._write(address+4*k, pack(after))
-            if after == PLAYER:
+            if after == defaults[k]:
                 owned.pop(k, None)
             else:
                 owned[k] = after
@@ -248,6 +293,15 @@ class Approaches:
         if self.last == b.frame:
             return
         self.last = b.frame
+        held = getattr(sight, 'water_held', None)
+        for j, k in self.water.items():
+            # e33 must be unfinished in the parent trigger. On control,
+            # OR(true, ...) starts/finishes and AND(false, ...) cannot pause.
+            # On loss, invert just the neutral predicate in each stock group.
+            # Restore native conditions when a full snapshot is unavailable.
+            wanted = {} if held is None else (
+                {k: ALL if j == 17 else ANY} if held else {k+7: int(j != 17)})
+            self.apply(b, j, wanted)
         nodes = self.nodes(b)
         for j, groups in self.events.items():
             self.apply(b, j, select(groups, frame, nodes))

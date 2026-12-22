@@ -11,7 +11,7 @@ from order_notices import OrderFeed,announce
 import strategy_orders
 import capture_recheck
 import march_contact
-from vision import MELEE,clear_path,ranges,FORTS_OFFSET,FORT_SIZE
+from vision import MELEE,clear_path,ranges,FORTS_OFFSET,FORT_SIZE,last_commander
 from base_recovery import retreat_owners
 from field_orders import IDLE_RADIUS,WAIT as GUARD_WAIT,PREPARE,assault_origin
 from personality import order_trait,outdoor_assault
@@ -470,10 +470,14 @@ class Controller:
         if i in army(side):return True
         if i in self.hidden or i not in hostile_army(self.b,side):return False
         if not self.frame or not hasattr(self.b,'sight'):return True
+        public=last_commander(self.sight,i,side)
+        if public and public.role==self.b.roles.get(i) and public.team==self.side(i):return True
         return bool(self.sight and (self.sight.observer(i,observer_side=side) if three_way(self.b) else self.sight.observer(i)))
     def map_position(self,i,side):
         if not self.visible(i,side):return None
         if i in hostile_army(self.b,side) and self.frame and self.sight:
+            public=last_commander(self.sight,i,side)
+            if public and public.role==self.b.roles.get(i) and public.team==self.side(i):return public.x,public.z
             return self.sight.location(i,observer_side=side) if three_way(self.b) else self.sight.location(i)
         return self.b.units.get(i)
     def spotter(self,i,point=None,height=None,concealed=False):
