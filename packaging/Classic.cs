@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("SM5 Commander Classic")]
 [assembly: AssemblyProduct("SM5 Commander Classic")]
-[assembly: AssemblyVersion("1.1.3.0")]
-[assembly: AssemblyFileVersion("1.1.3.0")]
+[assembly: AssemblyVersion("1.1.4.0")]
+[assembly: AssemblyFileVersion("1.1.4.0")]
 
 internal static class Classic
 {
@@ -155,11 +155,50 @@ internal static class Classic
         }
     }
 
-    // Accept 1.1.0 through 1.1.2 sources, including partially upgraded
-    // installations. Hash and path must match the same manifest entry.
-    // Validate the whole installation before replacing any file. A retry can
-    // finish an interrupted upgrade because each file has its own checksum.
-    static void Upgrade(string home)
+    // Files that a complete installation of an earlier version may lack.
+    static readonly HashSet<string> AddedSources = new HashSet<string>(StringComparer.Ordinal) {
+        "src/story_control.py",
+        "src/story_cases.py",
+        "src/guandu_pressure.py",
+        "src/player_company.py",
+        "src/player_options.py",
+        "src/adviser_relief.py",
+        "src/adviser_tactics.py",
+        "src/fancheng_defense.py",
+        "src/formation_focus.py",
+        "src/guard_routing.py",
+        "src/last_pursuit.py",
+        "src/officer_baseline.py",
+        "src/officer_doctrines.py",
+        "src/officer_identity.py",
+        "src/officer_reactions.py",
+        "src/player_combat.py",
+        "src/player_exchange.py",
+        "src/player_gauge.py",
+        "src/player_opportunities.py",
+        "src/san14.py",
+        "src/supply_traits.py",
+        "src/water_terrain.py",
+    };
+
+    static bool IsRedirected(string path)
+    {
+        return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    }
+
+    static bool HasRegularParent(string home, string name)
+    {
+        string folder = home;
+        string[] parts = name.Split('/');
+        for (int i = 0; i < parts.Length; i++) {
+            if (!Directory.Exists(folder) || IsRedirected(folder)) return false;
+            if (i + 1 < parts.Length) folder = Path.Combine(folder, parts[i]);
+        }
+        return true;
+    }
+
+    // Refresh only defaults. Missing scenarios are intentional editor resets.
+    static Dictionary<string,string> PlanUpgrade(string home)
     {
         if ((File.GetAttributes(home) & FileAttributes.ReparsePoint) != 0 ||
             (File.GetAttributes(Path.Combine(home, "src")) & FileAttributes.ReparsePoint) != 0)
@@ -173,31 +212,55 @@ internal static class Classic
         var updates = new Dictionary<string,string>();
         foreach (var item in Files) {
             string name = item.Key;
-            if (name.StartsWith("Deployments/") || name.StartsWith("docs/") ||
-                name == "more-models.on" || name == "README.md") continue;
+            if (name == "more-models.on") continue;
+            bool editable = name.StartsWith("Deployments/") || name.StartsWith("docs/") || name == "README.md";
+            if (name.StartsWith("Deployments/") &&
+                !System.Text.RegularExpressions.Regex.IsMatch(name, @"^Deployments/2[0-4][0-9]\.json$"))
+                continue;
             string path = Path.Combine(home, name);
             bool exists = File.Exists(path);
+            if (editable) {
+                if (!HasRegularParent(home, name)) continue;
+                if (!exists) {
+                    // 1.1.0 predates this guide. Do not recreate reset scenarios
+                    // or replace a directory or dangling link at the guide path.
+                    if (name == "docs/story-control.md" &&
+                        Directory.GetFileSystemEntries(Path.GetDirectoryName(path), "story-control.md").Length == 0)
+                        updates.Add(name, null);
+                    continue;
+                }
+                if (IsRedirected(path)) continue;
+            }
             string current = exists ? Hash(path) : null;
             if (current == item.Value) continue;
-            bool added = name == "src/story_control.py" || name == "src/story_cases.py" ||
-                         name == "src/guandu_pressure.py" || name == "src/player_company.py" ||
-                         name == "src/player_options.py";
-            if (exists ? (!known.Contains(current + " " + name) ||
-                (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                : (!added || Directory.Exists(path)))
+            if (editable && !known.Contains(current + " " + name)) continue;
+            if (exists ? (!known.Contains(current + " " + name) || IsRedirected(path))
+                : (!AddedSources.Contains(name) || Directory.Exists(path)))
                 throw new InvalidDataException("文件不同，未覆盖。Existing files preserved.\n" + path);
             updates.Add(name, current);
         }
+        return updates;
+    }
+
+    static void Upgrade(string home)
+    {
+        var updates = PlanUpgrade(home);
         if (updates.Count == 0) return;
         if (Process.GetProcessesByName("SM5_WIN").Length > 0)
             throw new InvalidOperationException("请先关闭游戏。Close SM5 before updating.");
-        string backup = Path.Combine(home, "Classic-before-1.1.3-" + Guid.NewGuid().ToString("N"));
+        ApplyUpgrade(home, updates);
+    }
+
+    static void ApplyUpgrade(string home, Dictionary<string,string> updates)
+    {
+        string backup = Path.Combine(home, "Classic-before-1.1.4-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backup);
         using (var data = Resource("classic.zip"))
         using (var zip = new ZipArchive(data, ZipArchiveMode.Read)) {
             // Verify every replacement before touching any existing source.
             foreach (string name in updates.Keys) {
-                string staged = Path.Combine(backup, Path.GetFileName(name)) + ".new";
+                string staged = Path.Combine(backup, name) + ".new";
+                Directory.CreateDirectory(Path.GetDirectoryName(staged));
                 using (var input = zip.GetEntry(name).Open())
                 using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write))
                     input.CopyTo(output);
@@ -205,8 +268,10 @@ internal static class Classic
             }
             foreach (string name in updates.Keys) {
                 string dest = Path.Combine(home, name);
-                string saved = Path.Combine(backup, Path.GetFileName(name));
+                string saved = Path.Combine(backup, name);
                 string staged = saved + ".new";
+                if (!HasRegularParent(home, name))
+                    throw new IOException("Changed during update " + name);
                 if (updates[name] != null) {
                     if ((File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0 ||
                         Hash(dest) != updates[name]) throw new IOException("Changed during update " + name);

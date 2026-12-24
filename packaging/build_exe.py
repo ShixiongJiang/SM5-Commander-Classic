@@ -104,16 +104,18 @@ def build(out):
             for name, data in runtime_files(out, temp):
                 add('runtime/' + name, data)
         hashes.write_text(''.join(f'{h} {p}\n' for p, h in seen.items()), encoding='utf8')
-        # 1.1.1 lists all of its shipped sources. Other manifests list
-        # only sources added or changed relative to that release.
+        # Authenticate both the file path and the exact bytes shipped in earlier EXEs.
         upgrade = temp / 'upgrade.sha256'
-        with upgrade.open('w', encoding='utf8') as dest:
-            for version in ('1.1.0', '1.1.1', '1.1.2'):
-                manifest = HERE / f'upgrade-{version}.sha256'
-                for line in manifest.read_text(encoding='utf8').splitlines():
-                    digest, name = line.split(' ', 1)
-                    if name.startswith('src/') and name in seen and seen[name] != digest:
-                        dest.write(line + '\n')
+        known = set()
+        for version in ('1.1.0', '1.1.1', '1.1.2', '1.1.3', 'content'):
+            manifest = HERE / f'upgrade-{version}.sha256'
+            for line in manifest.read_text(encoding='utf8').splitlines():
+                digest, name = line.split(' ', 1)
+                if len(digest) != 64 or len(bytes.fromhex(digest)) != 32:
+                    raise ValueError('Bad prior checksum for ' + name)
+                if name in seen and seen[name] != digest:
+                    known.add(line)
+        upgrade.write_text(''.join(line + '\n' for line in sorted(known)), encoding='utf8')
         exe = out / 'SM5-Commander-Classic.exe'
         subprocess.run([str(compiler), '/nologo', '/target:winexe', '/platform:x64',
                         '/optimize+', '/codepage:65001', '/win32icon:' + str(HERE / 'seal.ico'),
