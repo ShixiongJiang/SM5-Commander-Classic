@@ -8,7 +8,7 @@ from dataclasses import dataclass,replace
 from math import ceil,cos,floor,isfinite,sin
 from struct import Struct
 
-from balance import STANDARD_HP,is_officer,soldier_count,troop_type
+from balance import STANDARD_HP,is_officer,soldier_count,troop_type,unshared_point
 from escort_rules import HEIGHT,allocate,eligible,fraction,near,radius
 from field_contact import field_squad,remote_share
 from reserve_units import known_pool
@@ -110,6 +110,8 @@ def formation_count(chief,origin,q,n,models,offsets,alive):
     return min(n,count)
 
 def _buckets(field,cmd,sg,ab,bodies,chief,origin):
+    rendered=origin
+    if getattr(chief,'world_y',None) is not None:rendered=(chief.x,chief.world_y,chief.z)
     for q in cmd.groups.values():
         if not eligible(cmd,chief,q):continue
         n=soldier_count(q)
@@ -120,7 +122,7 @@ def _buckets(field,cmd,sg,ab,bodies,chief,origin):
             for slot,k,ident in bodies.get(q.slot,()):
                 if k in seen or len(seen)>=n or (not k and is_officer(q)):continue
                 point=_position(ab,slot)
-                if not point or not near(origin,point,chief):continue
+                if not point or not near(rendered,point,chief):continue
                 pos=slot*728+256
                 mx,hp,bar=XYZ.unpack_from(ab,pos)
                 if not (1.<hp<=mx and 0<=bar<=mx*1.1):continue
@@ -305,14 +307,90 @@ def _extra_paid(field,buckets,charged,paid,baseline,debt):
             field.reserves.escort_paid(b.q,field.combat.frame,points)
             remaining-=points*b.unit
 
-def settle(field,cmd,sg,ab,rows,live,settled,corrected,*,hit_pulses=None):
-    """Debit nearby soldiers before refunding the verified ordinary hit."""
-    hits=field.combat.escort_hits
-    if not hits or not field.good():return []
+def _bodies(rows):
     bodies=defaultdict(list)
     for slot,q,k,ident,_ in rows:
         if 350<=troop_type(ident[2])<=360:
             bodies[q.slot].append((slot,k,ident))
+    return bodies
+
+def _journal(hit_pulses,charged,j):
+    # Only journal completed transfers. A failed debit or a rollback
+    # is never a fresh hit. Keep each recipient's own HP denominator.
+    if hit_pulses is None:return
+    for b,new in charged:
+        if b.actor:
+            loss=(b.hp-F.unpack_from(new)[0])*1000./b.ident[-1]
+        else:
+            members=soldier_count(b.q)+b.q.full-b.q.count
+            loss=(b.hp-U.unpack(new)[0])*1000.*members/b.q.capacity
+        hit_pulses.append((b.q.slot,loss,j))
+
+def settle_player(field,cmd,sg,ab,rows,settled,loss,unit,credit,*,hit_pulses=None):
+    """Fund a real P1 loss from linked soldiers, without an NPC officer record.
+
+    The caller validates the ordinary hit. Only its callback may refund P1.
+    Soldier debits and rollback compare the actual HP and ownership afresh.
+    """
+    chief=getattr(cmd,'player_officer',None)
+    valid=getattr(cmd,'player_valid',None)
+    if (not chief or chief.owner!=0 or chief.team!=0 or not valid or not callable(credit)
+            or not 0<loss<=1000 or not 0<unit<=20 or not field.good() or not valid()):return
+    # There is only one measured player loss per combat snapshot. A second
+    # pass cannot re-use the same hit even when an updated reserve still has HP.
+    key=('player',chief.slot,chief.role)
+    stamp=(field.combat.frame,key)
+    if getattr(field,'_player_transfer',None)==stamp:return
+    origin=chief.x,chief.y,chief.z
+    bodies=_bodies(rows)
+    buckets=[b for b in _buckets(field,cmd,sg,ab,bodies,chief,origin)
+             if b.actor or b.unit<=loss*unit+1e-8]
+    if not buckets:return
+    counts=defaultdict(int)
+    for b in buckets:counts[b.q.slot]+=b.count
+    share=fraction(cmd,chief,[(cmd.groups[j],n) for j,n in counts.items()])
+    if not 0<share<=1:return
+    limit=min(loss-1./unit,sum(b.room for b in buckets)/unit)
+    if limit<=0:return
+    goal=min(limit,loss*share)
+    family=(unit,tuple((b.q.key,b.q.capacity,b.count,b.unit) for b in buckets if not b.actor))
+    old,carry,debt=field.soldier_pay_carry.get(key,(None,0.,{}))
+    if old!=family:carry,debt=0.,{}
+    quantum=min(0. if b.actor else b.unit/unit for b in buckets)
+    bound=max(.5,quantum)
+    target=min(limit,goal+carry)
+    field._player_transfer=stamp
+    if target<=0 or target+1e-8<quantum:
+        field.soldier_pay_carry[key]=(family,min(bound,goal+carry),debt)
+        return
+    writes,paid,remaining=_plan(buckets,target*unit,debt)
+    if not writes or paid<=0:
+        field.soldier_pay_carry[key]=(family,min(bound,goal+carry),debt)
+        return
+    charged=[]
+    committed=False
+    try:
+        for b,new in writes:
+            if not valid() or not _write(field,cmd,sg,settled,b,b.before,new):return
+            charged.append((b,new))
+        if not valid():return
+        saved=credit(min(target,paid/unit))
+        if saved is None or not isfinite(saved) or saved<=0:return
+        committed=True
+    finally:
+        if not committed:
+            for b,new in reversed(charged):
+                _write(field,cmd,sg,settled,b,new,b.before)
+    carry=max(-bound,min(bound,goal+carry-saved))
+    field.soldier_pay_carry[key]=family,carry,remaining
+    _journal(hit_pulses,charged,chief.slot)
+    return dict(leader=chief.slot,saved=saved,paid_hp=paid,soldiers=sum(counts.values()))
+
+def settle(field,cmd,sg,ab,rows,live,settled,corrected,*,hit_pulses=None):
+    """Debit nearby soldiers before refunding the verified ordinary hit."""
+    hits=field.combat.escort_hits
+    if not hits or not field.good():return []
+    bodies=_bodies(rows)
     results=[]
     for j,(pre,ordinary,expected) in sorted(hits.items()):
         chief=cmd.groups.get(j)
@@ -337,7 +415,10 @@ def settle(field,cmd,sg,ab,rows,live,settled,corrected,*,hit_pulses=None):
             unit=STANDARD_HP*cmd.stats[j].hp/1000.
         # Some distant pools represent several HP with a single point. If
         # even the entire hit could not use one point, this pool cannot pay.
-        maximum=min(pre-hp,ordinary)
+        # Keep one actual HP on the struck actor, in the current bar's scale.
+        # Only the excess can be reimbursed by a soldier payment.
+        maximum=min(pre-hp-unshared_point(cmd,chief),ordinary)
+        if maximum<=1e-7:continue
         buckets=[b for b in _buckets(field,cmd,sg,ab,bodies,chief,origin)
                  if b.actor or b.unit<=maximum*unit+1e-8]
         if not buckets:continue
@@ -391,14 +472,5 @@ def settle(field,cmd,sg,ab,rows,live,settled,corrected,*,hit_pulses=None):
         carry=max(-bound,min(bound,goal+carry-(final-hp)))
         field.soldier_pay_carry[key]=family,carry,remaining
         results.append(dict(leader=j,saved=final-hp,paid_hp=paid,soldiers=sum(counts.values())))
-        if hit_pulses is not None:
-            # Only journal completed transfers. A failed debit or a rollback
-            # is never a fresh hit. Keep each recipient's own HP denominator.
-            for b,new in charged:
-                if b.actor:
-                    loss=(b.hp-F.unpack_from(new)[0])*1000./b.ident[-1]
-                else:
-                    members=soldier_count(b.q)+b.q.full-b.q.count
-                    loss=(b.hp-U.unpack(new)[0])*1000.*members/b.q.capacity
-                hit_pulses.append((b.q.slot,loss,j))
+        _journal(hit_pulses,charged,j)
     return results

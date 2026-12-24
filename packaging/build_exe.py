@@ -60,17 +60,19 @@ def package_files():
         raise ValueError('Use a source checkout outside the game directory')
     tracked = subprocess.check_output(['git', '-C', str(ROOT), 'ls-files', '-z'])
     names = sorted(tracked.decode('utf8').split('\0'))
-    for required in ('src/player_company.py', 'src/player_options.py', 'src/guandu_pressure.py'):
+    for required in ('src/player_company.py', 'src/player_options.py', 'src/guandu_pressure.py',
+                     'src/player_gauge.py', 'src/player_combat.py', 'src/adviser_tactics.py',
+                     'src/last_pursuit.py', 'src/officer_doctrines.py', 'src/san14.py'):
         if required not in names:
             raise ValueError('Missing tracked Classic module: ' + required)
     for name in names:
         # Classic ships the original rule-based controller only. Check the full
         # tracked list, including files that are not normally packaged.
         low = name.lower()
-        if (low.startswith(('commanderv3/', 'simulator/', 'assets/commander-')) or
+        if (low.startswith(('commanderv', 'qwen', 'simulator/', 'training/', 'assets/commander-')) or
                 low.startswith('src/commander_') and low != 'src/commander_rescue.py' or
                 low == 'src/guandu_commander.py' or
-                low.endswith(('.f32', '.pt', '.pth', '.onnx', '.safetensors', '.npy', '.npz'))):
+                low.endswith(('.f32', '.pt', '.pth', '.onnx', '.safetensors', '.npy', '.npz', '.gguf'))):
             raise ValueError('Non-Classic file in checkout: ' + name)
         if name.startswith(('assets/', 'docs/', 'src/', 'Deployments/')) or name in {
                 'README.md', 'classic_install.py', 'classic_setup.py', 'launch.pyw',

@@ -10,7 +10,7 @@ from math import isfinite
 from struct import Struct,pack,unpack_from
 from independent import writable
 from orders import writebytes,Z
-from vision import last_commander
+from vision import last_commander, public_commander
 
 FIRST=0x188
 SPRITE=Struct('<III16sI4fI')
@@ -112,9 +112,13 @@ def supply_points(ctrl,side):
                  if (native_side(m['owner']) if three else m['team'])==side
                  and m['count']>0 and 0<m['x']<96 and 0<m['z']<96)
 
-def seen_by(sight,side,q):
+def seen_by(sight,side,q,ctrl=None,*,owner=None):
     """The selected army must see a scout itself, even in a three-way fight."""
-    if last_commander(sight,getattr(q,'owner',None),side) is q:return q
+    if owner is None:owner=getattr(q,'owner',None)
+    if last_commander(sight,owner,side) is q and (
+            ctrl is None or public_commander(ctrl,owner,side) is q):
+        return q
+    if ctrl is not None and owner in ctrl.hidden:return None
     point=(q.x,q.z)
     if len(getattr(sight,'sides',()))>2:
         return sight.spotted(q.team,point,q.y,observer_side=side)
@@ -161,13 +165,13 @@ def decisions(data,ctrl,side,world):
         elif team is None and i<300 and reserves:
             visible=any((x-p[0])**2+(z-p[1])**2<=(2.25 if zoom else .25)
                         for _,_,(x,z) in reserves)
-        elif not q or q.owner in ctrl.hidden:
+        elif not q:
             visible=False
         else:
             # A single visible scout does not expose the officer or other
             # squads across a wall. Include retreating targets and garrisons.
             if q.slot not in seen:
-                seen[q.slot]=bool(seen_by(ctrl.sight,side,q))
+                seen[q.slot]=bool(seen_by(ctrl.sight,side,q,ctrl))
             visible=seen[q.slot]
         if not visible:hidden.add(i)
         elif i>=300 and q and not q.sub:covered.add(q.owner)

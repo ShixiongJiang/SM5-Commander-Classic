@@ -81,7 +81,10 @@ def hostile_army(b,side):
 def enemies_bases(b,side):
     return set().union(*(own_bases(b,s) for s in opponents_of(b,side)))
 
-def cpu_side(side,mode):
+def cpu_side(side,mode,controller=None):
+    # Revocation takes effect while the combat thread is applying the mode.
+    requested=getattr(controller,'panel_request',None)
+    if side in (0,1) and requested not in (None, mode):return False
     return side==1 and mode=='人機' or side==2 and mode in ('人機','雙人')
 
 def affiliations(scene,sg):

@@ -90,6 +90,15 @@ def loss_points(kind,team,soldiers,bases,size=None):
 MAX_GAP=120
 SKEW=6
 
+def defeated(flags):
+    """A routed officer can be unloaded before the next sample (0xA -> 0xE)."""
+    return flags&15 in (10,14)
+
+def event_state(owner,flags):
+    # The additional despawn bit is not a second defeat. Keep all fort
+    # states distinct, including an ordinary 0 -> 8 garrison rout.
+    return 10 if owner<60 and defeated(flags) else flags&15
+
 def roster_state(sg,scene):
     """Army, identity and state of field commanders and real map posts."""
     from struct import unpack_from
@@ -107,7 +116,7 @@ def roster_state(sg,scene):
         if team>1:continue
         role=scene.aliases.get(model,model) if owner<60 else model
         if owner<60 and role not in ROLES:continue
-        records[owner]=(team,role,flags&15)
+        records[owner]=(team,role,event_state(owner,flags))
     return records
 
 def field_soldiers(groups,scene):
@@ -219,7 +228,7 @@ def transitions(old,new):
         before=prior[2]&15
         if owner>=60:
             if before==0 and flags&15==8:yield team,owner,'base'
-        elif before in (0,8) and flags&15==10:
+        elif before in (0,8) and defeated(flags):
             yield team,owner,'general'
 
 class LossTracker:

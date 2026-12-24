@@ -99,6 +99,7 @@ class Bridge(Game):
         self.active=False
         self.head=0
         self.channel=None
+        self.fan_defense=None
         self.start=0
         p=ints(self.read(0x75d490,4) or pack(0))[0]
         if p<0x1000000 or self.read(0x75d544,4)!=pack(p+0x72340):return False
@@ -266,6 +267,8 @@ class Bridge(Game):
         issuer=native_side(unit)
         self.refresh()
         if issuer is None or issuer!=native_side(unit):return False
+        castle=getattr(self,'fan_defense',None)
+        if castle:castle.update(self,self.start-0xc7320,self.frame)
         if check is not None and not check():return False
         require(len(order)==12 and order[0:2]==[220,unit])
         from march_contact import PlayerEncounterCheck
@@ -298,7 +301,9 @@ class Bridge(Game):
         require(not extra or all(z[0] not in (210,220,410) or z[1]==unit for z in extra),'無效的軍令對象')
         require(not extra or all(z[0] not in (210,410) or z[1]<36 for z in extra),'擴充隊無法使用埋伏')
         require(self.channel is not None,'等待戰場連線')
+        if castle and any(not castle.accepts(self,v) for v in (order,*(extra or ()))):return False
         self.channel.issue(unit,order,text,extra)
+        if castle:castle.record(order)
     def poll(self):
         if self.pending:return self.channel.poll()
 

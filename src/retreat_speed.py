@@ -7,10 +7,10 @@ from supply import MAX_SPEED_BONUS
 
 RATE=1.30  # Ordinary 突擊
 RETREAT_RATE=1.50
-HARE=1.60
+HARE=1.80
 FLYING=1.50
-LONG=1.40
-MARCH=1.12
+LONG=1.30
+MARCH=1.30
 MAX_SUPPLY_RATE=1.+MAX_SPEED_BONUS
 LONG_DELAY=10
 RATES=(RATE,RETREAT_RATE,HARE,FLYING,LONG,MARCH)
@@ -19,12 +19,14 @@ U=Struct('<I')
 XYZ=Struct('<3f')
 
 def preparation_frames(role):
-    """Two game seconds at 統100, up to ten. Keep the original 統 curve."""
+    """Two to ten seconds from 統, plus the formation's fixed 功名 delay."""
     from balance import ratings,BASELINE,ROLES
     from field_orders import FPS
+    from personality import LABELS
     lead=ratings(role)[0] if role in ROLES else BASELINE
     # Double the actual frame count, including the original frame rounding.
-    return 2*round(FPS*(5.-4.*(max(0,min(100,lead))/100.)**3))
+    base=2*round(FPS*(5.-4.*(max(0,min(100,lead))/100.)**3))
+    return base+(3*FPS if '功名' in LABELS.get(role,()) else 0)
 
 def multiplier(role,*,retreat=False,assault=False,elapsed=0):
     """One total multiplier per formation. Retreat always supersedes assault."""
@@ -33,7 +35,6 @@ def multiplier(role,*,retreat=False,assault=False,elapsed=0):
     if retreat:return HARE if '脫兔' in traits else RETREAT_RATE
     if assault:
         if '飛將' in traits:return FLYING
-        if '長驅' in traits and elapsed>=LONG_DELAY:return LONG
         return RATE
     return MARCH if '疾走' in traits else 1.
 

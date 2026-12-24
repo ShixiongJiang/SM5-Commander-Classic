@@ -8,6 +8,17 @@ UNIT=1_000_000
 START=2
 CAP=4
 MASS_COST=3
+LAUNCH_COST=.5
+
+def order_cost(kind):
+    """A ready charge is billed separately from the preparation order."""
+    return LAUNCH_COST if kind=='突擊' else 1
+
+def _units(cost):
+    value=int(cost*UNIT)
+    if value<0 or value!=cost*UNIT or value%(UNIT//2):raise ValueError('invalid order cost')
+    return value
+
 BASE_INCOME=36_000
 TOWER=250
 SMALL=1_000
@@ -52,15 +63,13 @@ def commander_leadership(bridge):
     return tuple(tong(commander_role(bridge,side)) for side in range(sides))
 
 def guandu_growth(amount):
-    """官渡 208 優柔 keeps 60% of either army resource after all contributions."""
+    """官渡 208 scenario handicap keeps 60% of either army resource after all contributions."""
     return (3*amount+2)//5
 
 def guandu_income_side(bridge):
-    """官渡 208 優柔 follows the actual commander, independent of F6/F7."""
+    """官渡 208 scenario handicap follows the actual commander, independent of F6/F7."""
     scene=getattr(bridge,'scene',None)
     if getattr(scene,'index',None)!=208:return None
-    from personality import LABELS
-    if '優柔' not in LABELS.get(36,()):return None
     return next((side for side in (0,1) if commander_role(bridge,side)==36),None)
 
 class Points:
@@ -98,7 +107,8 @@ class Points:
                 x.append(START*UNIT);y.append(0)
             if len(x)!=len(self.sides):return
             if not all(type(v)==int and 0<=v<=CAP*UNIT for v in x):return
-            if not all(type(v)==int and v>=0 for v in y):return
+            if not all((type(v)==int and v>=0) or
+                       (type(v)==float and math.isfinite(v) and v>=0 and (2*v).is_integer()) for v in y):return
             # Queued but unsent orders do not survive reconnection.
             self.accounts=x;self.spend=y;self.last=a['second']
         except (OSError,ValueError,KeyError,TypeError):pass
@@ -159,7 +169,9 @@ class Points:
             self.groups[id(job)]=batch
     def cost(self,job):
         group=self.groups.get(id(job))
-        return group.cost if group else 1
+        if group:return group.cost
+        held=self.holds.get(id(job))
+        return order_cost(held[1][0]) if held and held[1] else 1
     def available(self,side,replacing=None):
         if side not in self.sides:return 0
         singles=0
@@ -167,15 +179,16 @@ class Points:
         for key,(j,_) in self.holds.items():
             if j[8]!=side or j[0]==replacing:continue
             if key in self.groups:batches.add(self.groups[key])
-            else:singles+=1
-        return self.accounts[side]-UNIT*(singles+sum(g.cost for g in batches))
-    def can(self,side,replacing=None):
-        return self.available(side,replacing)>=UNIT
+            else:singles+=_units(self.cost(j))
+        return self.accounts[side]-singles-sum(_units(g.cost) for g in batches)
+    def can(self,side,replacing=None,cost=1):
+        return self.available(side,replacing)>=_units(cost)
     def spend_one(self,side):
         self.debit(side,1)
     def debit(self,side,cost):
-        if side not in self.sides or self.accounts[side]<cost*UNIT:raise RuntimeError('軍令不足')
-        self.accounts[side]-=cost*UNIT
+        price=_units(cost)
+        if side not in self.sides or self.accounts[side]<price:raise RuntimeError('軍令不足')
+        self.accounts[side]-=price
         self.spend[side]+=cost
         self.save()
     def sent(self,job,*,local_hold=False):
@@ -183,7 +196,7 @@ class Points:
         if held is None:return
         group=self.groups.pop(id(job),None)
         if group is not None and local_hold:return
-        if group is None:self.spend_one(job[8])
+        if group is None:self.debit(job[8],order_cost(held[1][0]) if held[1] else 1)
         elif group.cost:
             self.debit(job[8],group.cost)
             group.cost=0
@@ -192,5 +205,5 @@ class Points:
     def label(self,side):
         available=max(0,self.available(side))
         return f'軍令 {available//UNIT}.{available//100000%10}/{CAP}'
-    def wait(self,side):
-        return max(0,math.ceil((UNIT-self.available(side))/self.rates[side]))
+    def wait(self,side,cost=1):
+        return max(0,math.ceil((_units(cost)-self.available(side))/self.rates[side]))

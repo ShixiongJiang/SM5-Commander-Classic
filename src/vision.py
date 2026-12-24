@@ -91,8 +91,8 @@ def ranges(watch,concealed=False):
         return (CONCEALED if concealed else RANGE),CLOSE
     from personality import LABELS
     tags=LABELS.get(watch.role,())
-    scale=3 if '眼力' in tags else 1
-    front=CONCEALED if concealed and '伏龍' not in tags else RANGE
+    scale=1.5 if '眼力' in tags else 1
+    front=CONCEALED if concealed else RANGE
     return front*scale,CLOSE*scale
 
 def inactive_scouts(scene,rows,chiefs,retreat):
@@ -163,9 +163,41 @@ def last_commander(view, i, side):
     """A public marker for hostile commanders, never a physical scout."""
     chief = getattr(view, 'last_chiefs', {}).get(i)
     if (chief and chief.team in opponents_of(view, side)
+            and view.scene.chiefs.get(chief.team) == i
+            and chief.owner == i and chief.officer_alive and not chief.sub
+            and 0 < chief.x < 96 and 0 < chief.z < 96
+            and any(chief is q for q in view.units.get(i, ()))
             and (i not in view.inactive or i in view.withdrawing)):
         return chief
     return None
+
+
+def public_commander(c, i, side):
+    """Match a complete sight snapshot to this battle's current officer identity."""
+    view = getattr(c, 'sight', None)
+    chief = last_commander(view, i, side)
+    if chief is None:
+        return None
+    from factions import native_side
+    b = c.b
+    if (view.scene is not b.scene or not getattr(c, 'frame', 0)
+            or i not in b.units or b.roles.get(i) != chief.role
+            or getattr(c, 'identities', {}).get(i, chief.role) != chief.role
+            or native_side(i) != chief.team or getattr(c, 'sides', {}).get(i, chief.team) != chief.team
+            or chief.team not in opponents_of(b, side)):
+        return None
+    return chief
+
+
+def collapsed_targets(c, side):
+    """Public enemy heads with no other independent active or pending formation.
+
+    Retiring or concealed heads still count. Do not publish their subordinates,
+    grant vision of nearby troops, or turn a map contact into an attack in range.
+    """
+    return {i: (chief.x, chief.z)
+            for i in getattr(getattr(c, 'sight', None), 'last_chiefs', {})
+            if (chief := public_commander(c, i, side)) is not None}
 
 
 def read_scouts(b):
@@ -259,20 +291,23 @@ def officer_contact(c, i, side, fallback=None):
     With no live sight interface an offline caller can supply its scout sample.
     """
     b, view = c.b, getattr(c, 'sight', None)
-    if i not in b.units or i in getattr(c, 'hidden', ()):return None
+    if i not in b.units:return None
     position = getattr(c, 'map_position', None)
     if hasattr(b, 'sight') and (not getattr(c, 'frame', 0) or not hasattr(view, 'spotted')):
         return None
+    public = public_commander(c, i, side)
+    if public:
+        return public.x, public.z
+    if i in getattr(c, 'hidden', ()):return None
     if view is None or not hasattr(view, 'spotted'):
         return position(i, side) if position else fallback
     if i in view.inactive and i not in view.withdrawing:return None
     if position and position(i, side) is None:return None
     from factions import native_side
     team = native_side(i)
-    public = last_commander(view, i, side)
     for q in view.units.get(i, ()):
         if (not q.sub and q.officer_alive and q.team == team
-                and (q is public or view.spotted(team, (q.x, q.z), q.y, observer_side=side))
+                and view.spotted(team, (q.x, q.z), q.y, observer_side=side)
                 and q.role == b.roles.get(i)):
             return q.x, q.z
     return None

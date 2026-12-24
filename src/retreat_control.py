@@ -68,7 +68,8 @@ def _issue(c,i,base,route,key):
     if route and isinstance(c.b,Bridge):
         c.trace_order(i,f'撤退路線 base={base} from={cell(c.b.units[i])} '
                         f'next={route.point} exit={route.exit_edge} best={route.best} '
-                        f'stalls={route.stalls} stopped={route.stopped} gate={route.gate_hold}')
+                        f'stalls={route.stalls} stopped={route.stopped} gate={route.gate_hold} '
+                        f'drop={route.drop_edge}')
     c.withdraw(i,base,route)
 
 
@@ -91,6 +92,12 @@ def _revalidate(scene,gates,held,pos,base,route):
     # A capture or door change on the other side of the map must not
     # erase a valid detour, its failed crossings or its retry history.
     if gates is None:return route
+    if route and route.drop_edge:
+        # A unit can move out of downhill range during preparation or
+        # while waiting in the native order queue. Validate the new leg.
+        if route.avoid:
+            return reroute(scene,gates,held,pos,base,replace(route,gates=gate_key(gates)),False)
+        return start_route(scene,gates,held,pos,base)
     if route and route.legs and not route.stopped:
         if _crossed(scene,pos,route):
             return after_exit(scene,gates,held,pos,base,route)
@@ -200,6 +207,9 @@ def advance_retreat(c,i,base):
     if i in c.retreat_launch:
         if c.frame<c.retreat_launch[i]:return
         del c.retreat_launch[i]
+        if route and route.drop_edge:
+            _issue(c,i,base,_revalidate(b.scene,gates,held,pos,base,route),key)
+            return
         if route and route.exit_edge:
             # The formation can be displaced in combat during preparation.
             # Aim for the inside approach before trying a different gate.
@@ -223,6 +233,17 @@ def advance_retreat(c,i,base):
     dest=b.scene.forts[base]
     point=route.point if route else dest
     arrived=point!=dest and cell(pos)==point and dist(pos,centre(point))<.65
+    if route and route.drop_edge:
+        lip,landing=route.drop_edge
+        x,z=cell(pos)
+        # The native move can land beside the requested tile. Once on
+        # the lower terrain never steer back to a lip behind the officer.
+        landed=(0<x<96 and 0<z<96 and
+                b.scene.grid[96*z+x]==b.scene.grid[96*landing[1]+landing[0]])
+        if landed or (point==lip and (x,z)==lip):
+            fresh=_revalidate(b.scene,gates,held,pos,base,route)
+            _issue(c,i,base,fresh,key)
+            return
     if arrived and route.avoid and not route.exit_edge:
         # Hand the long march back to SM5 when its normal route no longer
         # returns through the jam. Avoid dozens of one-tile follow-up orders.
@@ -244,5 +265,13 @@ def advance_retreat(c,i,base):
         before=retreat_path(b.scene,gates,held,cell(previous),base,avoid)
         now=retreat_path(b.scene,gates,held,cell(pos),base,avoid)
         stuck=not now or (bool(before) and len(now)>=len(before))
-    if not arrived and not stuck:return
+    if not arrived and not stuck:
+        if route is None:
+            x,z=cell(pos)
+            u,v=cell(previous)
+            if (0<x<96 and 0<z<96 and 0<u<96 and 0<v<96
+                    and b.scene.grid[96*z+x]!=b.scene.grid[96*v+u]):
+                coming=start_route(b.scene,gates,held,pos,base)
+                if coming and coming.drop_edge:_issue(c,i,base,coming,key)
+        return
     _issue(c,i,base,reroute(b.scene,gates,held,pos,base,route,stuck),key)

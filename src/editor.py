@@ -14,7 +14,7 @@ import player_options
 from functools import lru_cache
 from copy import deepcopy
 from math import ceil
-import time
+import time,json
 DARK='#101f24';GOLD='#e7c686';TEXT='#faf3df';SOFT='#a3bab9';TEAL='#80d5bf';RED='#f78e73'
 PANE='#20333a';LINE='#375057';SEL='#35534c'
 WIDTH,HEIGHT=764,464
@@ -85,7 +85,17 @@ class Editor:
         self.plan=Plan(index)
         self.saved=deepcopy(self.plan.doc)
         self.disk=read_record(index)[200:4808]
-        self.active_snapshot=snapshot(index).exists()
+        # Read once per scenario, never on each repaint. The launcher's
+        # active roster stays fixed even if the player restarts a battle.
+        self.active_changes=None
+        self.active_player=[]
+        if not self.launch:
+            try:
+                changes=json.loads(snapshot(index).read_text('utf8'))['changes']
+                if isinstance(changes,list):
+                    self.active_player=next((v[2] for v in reversed(changes) if v[0]=='player'),[])
+                    self.active_changes=changes
+            except (OSError,ValueError,TypeError,KeyError,IndexError):pass
         self.side=0
         self.tab='士氣鬥志'
         self.chooser=''
@@ -157,16 +167,27 @@ class Editor:
         store(self.index,self.doc)
         self.saved=deepcopy(self.doc)
         self.status('已儲存  ·  '+self.timing(),7)
+    def save_label(self):
+        if self.dirty:return '儲存 *'
+        if self.launch:return '已儲存'
+        if self.active_player!=self.plan.player:return '已存待重啟'
+        if self.active_changes is not None:
+            return '部署已載入' if self.active_changes==self.doc['changes'] else '已存待重啟'
+        return '已儲存'
     def timing(self):
-        if self.player_avoid:
-            return '重啟後生效。為免親兵缺員，主角請避開'+'、'.join(self.player_avoid)+'。'
-        if self.launch:return '按「啟動遊戲」後，請選擇相同劇本。'
+        warning=('主角請避開'+'、'.join(self.player_avoid)+'。') if self.player_avoid else ''
+        if self.launch:return '按「啟動遊戲」後，請選擇相同劇本。'+warning
+        if self.active_changes is not None:
+            if self.active_changes!=self.doc['changes']:
+                return '兵將與位置需退出遊戲，再用軍令啟動。'+warning
+            return '部署已載入。士氣與鬥志下次開戰生效。'+warning
+        if self.plan.player:return '請退出遊戲，再用軍令啟動以載入親兵。'+warning
         preview=self.plan
         if self.index in WALLS:
             preview=Plan(self.index,self.doc)
             preview.stage_walls()
             preview.models=self.aliases
-        if self.disk!=preview.render()[200:4808] or self.plan.bindings or self.plan.counts or self.active_snapshot:
+        if self.disk!=preview.render()[200:4808] or self.plan.bindings or self.plan.counts:
             return '兵將與位置需退出遊戲，再用軍令啟動。士氣與鬥志下次開戰生效。'
         return '開戰時套用士氣與鬥志。選「劇本」可編輯其他戰役。'
     def start(self):
@@ -376,7 +397,7 @@ class Editor:
             return
         self.btn(369,8,78,30,'復原上步',self.revert,enabled=bool(self.undo))
         self.btn(453,8,72,30,'重設',lambda:setattr(self,'confirm',('將本劇本恢復到編輯前的部署？',self.restore)))
-        self.btn(532,8,92,30,'儲存 *' if self.dirty else '已儲存',self.save,accent=self.dirty,enabled=self.dirty)
+        self.btn(532,8,92,30,self.save_label(),self.save,accent=self.dirty,enabled=self.dirty)
         if self.launch:
             self.btn(630,8,82,30,'啟動遊戲',self.start,accent=True)
             self.btn(718,8,30,30,'×',self.back)
@@ -409,7 +430,13 @@ class Editor:
         h.box(13,387,735,30,'#1a3034')
         if self.until>time.monotonic():msg=self.note
         elif self.tab=='玩家部隊':
-            msg=('尚未儲存  ·  ' if self.dirty else '')+'部署儲存後重啟。進入我軍據點可補兵，射擊台除外。'
+            if self.dirty:msg='尚未儲存。儲存後請退出遊戲，再用軍令啟動。' if not self.launch else '尚未儲存。按「啟動遊戲」會先儲存部署。'
+            elif self.launch:msg='按「啟動遊戲」載入。主角進入我軍據點可補兵，射擊台除外。'
+            elif self.active_player!=self.plan.player:
+                def summary(rows):return f'{sum(r!=-1 for r,_,_ in rows)} 將 {sum(n for _,_,n in rows)} 兵'
+                msg=f'本次載入 {summary(self.active_player)}，已存 {summary(self.plan.player)}。請退出遊戲再用軍令啟動，重開戰役無效。'
+            elif self.plan.player:msg='親兵已載入。進入我軍據點可補兵，射擊台除外。'
+            else:msg='可多次新增小隊，為每隊選擇不同的副將和兵種。'
         elif self.tab=='兵力兵種' and self.count_preview:
             msg=('尚未儲存  ·  ' if self.dirty else '')+self.count_preview
         elif self.aliases.keys() & OFFICERS.keys() and self.tab in ('兵力兵種','新增武將'):
@@ -586,9 +613,17 @@ class Editor:
             else:rows[j]=row
         self.change(['player',0,rows])
         self.player_select(j)
-        self.status('已更新玩家部隊。按「儲存」保留，重啟遊戲後生效。')
+        self.status('已更新玩家部隊。按「儲存」保留，'+('啟動遊戲後生效。' if self.launch else '請退出遊戲再用軍令啟動。'))
+    def player_split(self):
+        from player_company import split
+        j=self.player_slot
+        rows=split(self.plan,j)
+        if rows is None:return
+        self.change(['player',0,rows])
+        self.player_select(j+1)
+        self.status(f'已分成 {rows[j][2]} 兵及 {rows[j+1][2]} 兵。請為新隊選擇副將，再按「套用改編」。')
     def player_troops(self):
-        from player_company import groups
+        from player_company import groups,split
         h=self.host
         rows=self.plan.player
         role,j=self.player_role,self.player_slot
@@ -608,8 +643,10 @@ class Editor:
             h.text(128,241,'按「加入玩家部隊」確認。',12,SOFT,False,'center')
         used=len(groups(rows))
         room=used<8 and self.plan.player_limit(-1,0)>0
-        self.btn(19,343,218,29,'＋ 新增小隊' if room else '編隊空間已滿',
+        can_split=split(self.plan,j) is not None
+        self.btn(19,343,118,29,'＋ 新增小隊' if room else '編隊空間已滿',
                  lambda:self.player_select(None),j is None,enabled=room)
+        self.btn(142,343,95,29,'拆分小隊',self.player_split,accent=can_split and not room,enabled=can_split)
         h.box(251,89,195,289,'#15282d',LINE)
         h.text(262,106,'小隊領隊',14,GOLD,True)
         h.text(436,106,'新增' if j is None else f'第 {j+1} 隊',12,SOFT,False,'e')
@@ -650,7 +687,12 @@ class Editor:
             slots=used+len(groups([(role,self.kind,self.qty)]))
             if j is not None:slots-=len(groups([rows[j]]))
             msg=f'套用後共 {total} 兵　·　使用 {slots} / 8 格'
-        else:msg=f'使用 {used} / 8 格　·　'+('左側可新增小隊' if room else '已達本關上限')
+        else:
+            escorts=sum(parent==0 for parent in self.plan.linked.values())
+            if escorts<len(rows):detail=f'{len(rows)} 隊共用 {escorts} 個護衛編隊'
+            elif can_split and not room:detail='可拆分後另選副將'
+            else:detail=f'{escorts} 隊分別隨行' if escorts>1 else '自動隨行'
+            msg=f'使用 {used} / 8 格　·　'+detail
         h.text(458,333,msg,12,TEAL if valid else GOLD,True)
         opt=self.player_settings
         self.btn(458,348,287,30,f'主角設定  ·  {PLAYER_TARGETS[opt.target]}  ·  {PLAYER_DAMAGE[opt.damage]}  ›',
@@ -674,22 +716,31 @@ class Editor:
         h=self.host
         opt=self.player_settings
         h.text(17,67,'主角設定',18,GOLD,True)
-        h.text(120,67,'僅影響單人模式的玩家本人，副將和士兵照常作戰。',14,SOFT)
-        h.box(14,95,733,139,'#15282d',LINE)
-        h.text(32,118,'敵軍選擇目標',15,TEAL,True)
+        h.text(120,67,'單人模式下，主角的體力、攻擊與防禦依所選武將的能力及個性計算。',14,SOFT)
+        h.box(14,89,733,91,'#15282d',LINE)
+        h.text(32,105,'敵軍選擇目標',15,TEAL,True)
         for j,(key,label) in enumerate(PLAYER_TARGETS.items()):
-            self.btn(32+234*j,139,227,40,label,lambda k=key:self.set_player_option(target=k),
+            self.btn(32+234*j,119,227,32,label,lambda k=key:self.set_player_option(target=k),
                      selected=key==opt.target,size=15)
         detail={'normal':'敵軍依照原版規則選擇目標，也可主動追擊玩家。',
                 'npc':'敵軍選擇附近目標時，對玩家和其他武將採用相同的距離規則，不會優先鎖定或刻意避開玩家。',
                 'ignore':'敵軍搜尋目標時略過玩家。波及玩家的攻擊仍依下方設定結算。'}
-        h.text(32,206,detail[opt.target],13,TEXT)
-        h.box(14,243,733,127,'#15282d',LINE)
-        h.text(32,264,'主角受傷',15,TEAL,True)
+        h.text(32,166,detail[opt.target],13,TEXT)
+        h.box(14,187,733,91,'#15282d',LINE)
+        h.text(32,203,'主角受傷',15,TEAL,True)
         for j,(key,label) in enumerate(PLAYER_DAMAGE.items()):
-            self.btn(32+351*j,282,344,39,label,lambda k=key:self.set_player_option(damage=k),
+            self.btn(32+351*j,217,344,32,label,lambda k=key:self.set_player_option(damage=k),
                      selected=key==opt.damage,size=15)
-        h.text(32,345,'近戰、箭矢和範圍攻擊命中時正常扣血。' if opt.damage else '主角免受攻擊傷害。敵軍是否鎖定主角由上方設定決定。',13,TEXT)
+        h.text(32,264,'近戰、箭矢和範圍攻擊命中時正常扣血。' if opt.damage else '主角免受攻擊傷害。敵軍是否鎖定主角由上方設定決定。',13,TEXT)
+        h.box(14,285,733,91,'#15282d',LINE)
+        for x,field,title,labels in ((32,'speed','跑步與空中移動',('原版速度','加快移動')),
+                                     (383,'jump','跳躍高度',('原版跳躍','提高跳躍'))):
+            h.text(x,301,title,15,TEAL,True)
+            for value,label in zip((False,True),labels):
+                self.btn(x+175*value,315,169,32,label,
+                         lambda k=field,v=value:self.set_player_option(**{k:v}),
+                         selected=getattr(opt,field)==value,size=15)
+        h.text(32,362,'戰鬥中按 F8 可暫停或恢復已啟用的移動與跳躍強化。',13,TEXT)
         saved=self.player_feedback
         h.text(17,395,'所有劇本共用。點選即儲存，下場戰鬥生效。',13,SOFT)
         if saved:h.text(746,395,saved,13,TEAL if saved=='已儲存' else RED,True,'e')

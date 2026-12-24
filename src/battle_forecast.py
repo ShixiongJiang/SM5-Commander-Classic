@@ -4,7 +4,8 @@ from itertools import combinations
 from math import dist, sqrt
 from balance import (STANDARD_HP, ratings, officer, damage_taken, soldier, frequency)
 from combat_rules import SOLDIER_SHARE, factors
-from command_points import FPS, UNIT
+from personality import LABELS
+from command_points import FPS, LAUNCH_COST, UNIT
 from orders import army, bases_for
 from factions import hostile_army, enemies_bases
 from vision import officer_contact, own_officers
@@ -37,7 +38,8 @@ def field_power(post, side, morale, boost=False, marching=False):
         health += n * 60. / STANDARD_HP * unit.durability
     active = bool(post.get('surge_active'))
     spirit = post.get('spirit', 2) + int(boost and not active)
-    a, d = factors(side, max(0, min(4, spirit)), morale, post.get('script_power', 0), active or boost)
+    a, d = factors(side, max(0, min(4, spirit)), morale, post.get('script_power', 0), active or boost,
+                   one_heart=named and '一心' in LABELS.get(role, ()))
     guard = 0 if marching else post.get('guard_pct', 0)
     return sqrt(max(0., attack * a * health * d * (1 + guard/100)))
 
@@ -131,7 +133,7 @@ class Front:
         return False
 
     def options(self, j, candidates, slots):
-        """Only differences made by 突擊 justify its extra order and preparation."""
+        """Only differences made by 突擊 justify its extra cost and preparation."""
         own, foe = self.balance(j)
         if not 0 < own < foe:return
         values = {}
@@ -165,7 +167,11 @@ class Charges:
         self.active = {}
 
     def cost(self):
-        return sum(1 if i in self.ai.preparing else 2 for i in self.team)
+        return sum(LAUNCH_COST + int(i not in self.ai.preparing) for i in self.team)
+
+    def can_launch(self,c):
+        """Keep enough for every remaining member and any emergency retreat."""
+        return c.points.can(self.ai.side,cost=len(self.team)*LAUNCH_COST + int(self.ai.reserve_retreat))
 
     def sent(self, c, i, kind):
         if kind == '突擊':
@@ -200,17 +206,15 @@ class Charges:
         return any(set(ids)==self.team.keys() for ids,*_ in front.options(self.site,self.team,2))
 
     def funded(self,c,ids):
-        """A charge costs one order to prepare and one to launch per member.
-
-        Budget both preparations now. Anticipate only income before the
+        """Budget every preparation now. Anticipate only income before the
         team is ready, at the current rate including scenario modifiers.
-        No credit is created: actual dispatch still checks the live wallet.
+        Actual dispatch still checks the live wallet.
         """
         side=self.ai.side
         funds=c.points.available(side)-int(self.ai.reserve_retreat)*UNIT
         if funds<len(ids)*UNIT:return False
         ready=max(c.posture(i).get('prepare',0) for i in ids)//FPS
-        return funds+ready*c.points.rates[side]>=2*len(ids)*UNIT
+        return funds+ready*c.points.rates[side]>=len(ids)*int((1 + LAUNCH_COST)*UNIT)
 
     def start(self,c,goals,candidates):
         candidates = [i for i in candidates if not story_locked(c,i)]
@@ -222,8 +226,11 @@ class Charges:
         if slots <= 0:return False
         front = Front(c,self.ai)
         offers = []
+        castle = getattr(c.b, 'fan_defense', None)
         for j in goals:
-            for ids, normal, charged, foe, seconds in front.options(j,candidates,slots):
+            available = [i for i in candidates if castle.permits(c.b,i,'突擊',j)] if castle else candidates
+            if not available:continue
+            for ids, normal, charged, foe, seconds in front.options(j,available,slots):
                 if not self.funded(c,ids):continue
                 # Prefer a single troop, then a key objective, a safer
                 # projected margin and a shorter march.
@@ -259,13 +266,13 @@ class Charges:
             return False
         ids = option[0]
         if len(ids)<len(self.team):self.cancel(c,ids)
-        funds = c.points.available(self.ai.side)//UNIT-int(self.ai.reserve_retreat)
-        if funds <= 0:return True
         for i in ids:
             if i not in self.ai.preparing:
-                self.ai.send(c,i,'突擊準備',j)
+                if c.points.can(self.ai.side,cost=1 + int(self.ai.reserve_retreat)):
+                    self.ai.send(c,i,'突擊準備',j)
                 return True
-        if funds>=len(ids) and all(c.assault_ready(i) for i in ids):
+        if not self.can_launch(c):return True
+        if all(c.assault_ready(i) for i in ids):
             self.ai.send(c,ids[0],'突擊',j)
             return True
         return False

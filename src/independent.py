@@ -113,7 +113,7 @@ def prepare(sc,p,sg,ai,model,terrain,gates=b''):
         else:
             # Before the physical ring is published use only the slots
             # already guaranteed by the launch budget.
-            room=3
+            room=1 if 0 in getattr(sc,'linked',{}).values() else 3
         # The player's own resupply reserve has priority over optional patrols.
         reserved=sum(v==0 for v in getattr(sc,'linked',{}).values())
         remaining=remaining[:max(0,room-reserved)]

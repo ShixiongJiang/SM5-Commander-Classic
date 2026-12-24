@@ -6,7 +6,15 @@
 
 [English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
 
-**经典版 1.1.3**
+### 主分支源码更新
+
+上方的 Windows 下载仍为 **1.1.3**。以下改动已包含在主分支源码中，电脑继续使用经典版的规则指挥。
+
+- 主角按所选武将的四维、个性、战法和周围部队计算攻防与体力。体力条按实际体力上限显示。在「戰前編輯 → 玩家部隊 → 主角設定」可分别设置移动加速、跳跃增强、受伤与敌军锁定。
+- 更新 45 个剧本的部署、据点守军和武将效果。军师智力差会影响全军施计成功率。敌军只剩总大将一队时，其位置会公开。
+- 「突擊準備」花费 1 军令，「突擊」再花费 0.5 军令。「火計準備」和「落石準備」各花费 1 策略点。
+
+### 经典版 1.1.3
 
 - 「視同一般武將」让敌人在近战和行军接敌时按距离、通路和视野选择目标。主角靠近友军后仍可被选中，击中敌人后也没有额外的锁定时间。原「優先友軍」设置自动转为此模式。
 - 打开「戰前編輯 → 玩家部隊」，可给主角添加士兵、普通副将或具名副将。保存剧本后重新启动游戏。部队随行作战，在友方据点按正常规则补兵。
@@ -51,6 +59,8 @@
 - **没有面板**　确认从 Classic 启动器或已安装的 `Play.cmd` 启动，进入战场后按 F6。游戏与模组应使用相同权限。错误记录位于 `CommanderClassic/last-session.log`。
 
 ## English setup
+
+The Windows download remains **v1.1.3**. The main branch also includes revised deployments across 45 scenarios, officer effects, player combat stats and health display, independent movement and jump settings, and updated order and tactic costs. Computer armies use the Classic rule-based commander.
 
 In v1.1.3, open **戰前編輯 → 玩家部隊** to attach soldiers and regular or named deputies to the player. Save your scenario and relaunch. They follow you, fight and take damage normally. Friendly bases share their regular reinforcement quota with your troops. Avoid selecting a deputy or a hero flagged by the editor as your playable character.
 

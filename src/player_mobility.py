@@ -1,5 +1,7 @@
 """On-foot traversal and attack immunity for the local SM5 Commander player."""
-import struct,time,ctypes as ct,traceback
+import json,struct,time,ctypes as ct,traceback
+from personality import LABELS
+from retreat_speed import MARCH
 from battledata import Game,HERE,k,w,P,Z,user,function,foreground,iswindow,sha
 from combat import battle,ptr
 from orders import log,LEGACY,writebytes
@@ -17,10 +19,15 @@ RUN_FACTOR=3.5
 AIR_FACTOR=2.6
 JUMP=70.0
 
-def target(base):
+def target(base,options=player_options.DEFAULT,*,march=False):
     run,air,jump=SPEED.unpack(base)
     if not (6<=run<=23 and 4<=air<=17 and 7<=jump<=24):return None
-    return SPEED.pack(min(52.,run*RUN_FACTOR),min(27.,air*AIR_FACTOR),JUMP)
+    if options.speed:
+        run=min(52.,run*RUN_FACTOR)
+        air=min(27.,air*AIR_FACTOR)
+    elif march:
+        run*=MARCH
+    return SPEED.pack(run,air,JUMP if options.jump else jump)
 
 class Player:
     def __init__(self,g,link):
@@ -33,8 +40,12 @@ class Player:
         # An empty read cannot stand in for officer 0, team 0 or slot 0.
         if hasattr(g,'h') and not isinstance(g,_Exact):self.observer.g=_Exact(g)
         self.actor=self.a-0x5e0
+        # Other consumers use Player for identity checks only. The movement
+        # worker takes one options snapshot per battle, outside their hot path.
+        self.options=player_options.DEFAULT
         self.owner=None
         self.report=None
+        self.track_march=False
     def good(self):
         g=self.g
         return (ptr(g,0x75d490)==self.p and ptr(g,0x75d51c)==self.a-0x14a0 and
@@ -67,17 +78,38 @@ class Player:
         raw=self.g.read(self.actor+4,12)
         return (raw is not None and len(raw)==12 and raw[:4]+raw[8:]==self.owner[0] and
                 self.g.read(self.actor+312,12)==self.owner[2])
-    def update(self,enabled):
+    def marching(self):
+        """疾走 is a ground-speed trait. Stale field state grants no bonus."""
+        try:
+            role=ptr(self.g,PLAYER+0x8c)
+            if '疾走' not in LABELS.get(role,()):return False
+            state=json.loads((HERE/'combat.json').read_bytes())
+            if (state.get('enabled') is not True or state.get('pid')!=self.g.pid
+                    or state.get('battle')!=self.p or state.get('scenario')!=self.scene.index
+                    or not 0<=time.time()-state['time']<=1.
+                    or not 0<=ptr(self.g,0x768110)-state['frame']<=60):return False
+            row=state['player']
+            proxy=self.observer.proxy()
+            return bool(proxy and row['role']==role and row['slot']==proxy[1]
+                        and row['hp']>0 and row['engaged'] is False)
+        except (OSError,AttributeError,KeyError,IndexError,ValueError,TypeError,struct.error):
+            return False
+    def update(self,enabled,*,march=False):
+        enabled=enabled and (self.options.speed or self.options.jump)
+        if self.track_march:march=not (enabled and self.options.speed) and self.marching()
+        if not (enabled or march or self.owner):return False
         identity=self.identity()
         if identity is None:return False
         addr=self.actor+312
         cur=self.g.read(addr,12)
         if cur is None or len(cur)!=12:return False
         if self.owner and (self.owner[0]!=identity or self.owner[2]!=cur):self.owner=None
-        if enabled:
-            if self.owner:return False
-            new=target(cur)
+        if enabled or march:
+            raw=self.owner[1] if self.owner else cur
+            options=self.options if enabled else self.options._replace(speed=False,jump=False)
+            new=target(raw,options,march=march)
             if not new:return False
+            if new==cur:return False
         else:
             if not self.owner:return False
             new=self.owner[1]
@@ -85,12 +117,13 @@ class Player:
         n=Z()
         if not writebytes(self.g.h,addr,new,12,ct.byref(n)) or n.value!=12:return False
         if self.g.read(addr,12)!=new:return False
-        self.owner=(identity,cur,new) if enabled else None
+        self.owner=(identity,raw,new) if enabled or march else None
         self.report=tuple(round(v,2) for v in SPEED.unpack(new))
         return True
 
-def guard_for(player):
-    return None if player_options.load().damage else PlayerGuard(player)
+def guard_for(player,options=None):
+    if options is None:options=player_options.load()
+    return None if options.damage else PlayerGuard(player)
 
 def run():
     singleton=function(k,'CreateMutexW',P,P,w.BOOL,w.LPCWSTR)
@@ -121,19 +154,22 @@ def run():
             link=None if off else battle(g)
             if player and (link!=(player.p,player.a) or g.scene is not player.scene):
                 if guard is not None:guard.restore()
+                player.track_march=False
                 player.update(False)
                 player=guard=None
             if link:
                 if not player:
                     player=Player(g,link)
-                    guard=guard_for(player)
+                    player.options=player_options.load()
+                    player.track_march=True
+                    guard=guard_for(player,player.options)
                     reported=False
-                    enabled=True
+                    enabled=player.options.speed or player.options.jump
                     pressed=down
-                if down and not pressed:enabled=not enabled
+                if down and not pressed and (player.options.speed or player.options.jump):enabled=not enabled
                 pressed=down
                 if player.update(enabled):
-                    log('Player movement '+('fast' if enabled else 'normal')+' '+str(player.report))
+                    log('Player movement '+('configured' if enabled else 'normal')+' '+str(player.report))
                 if guard is not None and guard.update() and not reported:
                     log('Player attack protection active in '+str(g.scene.index))
                     reported=True
@@ -141,6 +177,7 @@ def run():
     finally:
         if player and iswindow(g.win):
             if guard is not None:guard.restore()
+            player.track_march=False
             player.update(False)
         g.release()
 

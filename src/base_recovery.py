@@ -69,9 +69,10 @@ def contested_sites(tactics,downhill):
     # A friendly supply column never counts as an intruder. Ranged fire can
     # reach a base even if the enemy is still outside its boundary.
     threatened=set(downhill.attacked) if downhill.last==tactics.frame else set()
+    occupants=getattr(tactics,'passive_groups',tactics.groups)
     for slot,site in tactics.sites.items():
-        q=tactics.groups[slot]
-        if q.count and q.team!=tactics.ownership.get(site,q.team):
+        q=occupants.get(slot)
+        if q is not None and q.count and q.team!=tactics.ownership.get(site,q.team):
             threatened.add(site)
     return threatened
 

@@ -17,8 +17,16 @@ BASE_WEIGHT = 40 * UNIT
 ADVISER_FACTOR = 184
 STAFF_THRESHOLD = 80
 STAFF_FACTOR = 50_000
-# Slots 2..59 can include at most 58 independent named officers.
-MAX_WEIGHT = BASE_WEIGHT + ADVISER_FACTOR*UNIT + 58*STAFF_FACTOR*(100-STAFF_THRESHOLD)**2
+# Slots 2..59 can include at most 58 independent named officers. Each
+# 智囊 can contribute at most one additional ordinary staff share.
+MAX_WEIGHT = BASE_WEIGHT + ADVISER_FACTOR*UNIT + 2*58*STAFF_FACTOR*(100-STAFF_THRESHOLD)**2
+
+
+def extra_staff(role,zhi):
+    """One extra staff share, never another adviser or another unit."""
+    if role is None or zhi<=STAFF_THRESHOLD:return False
+    from personality import LABELS
+    return '智囊' in LABELS.get(role,())
 
 
 def opening_points(bridge, side):

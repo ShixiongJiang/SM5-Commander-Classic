@@ -44,6 +44,7 @@ class Post:
     z:float
     zhi:int=0
     mei:int=0
+    extra_reach:int=0
 
 @dataclass(frozen=True)
 class Force:

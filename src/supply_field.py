@@ -9,7 +9,8 @@ from deployment import PRESETS,SIZES
 from independent import FOLLOWER_HP,group,owner,word,live
 from retreat_route import allowed,centre,gate_key,exits,siege_gates,primary_only,crossing
 from wall_targets import REGIONS as RAMPARTS
-from supply import Post,Force,REACH,PERIOD,QUOTAS,reach_bonus,reach_limit,recruits,speed_factor
+from supply import Post,Force,REACH,PERIOD_SECONDS,reach_bonus,reach_limit,speed_factor
+from supply_traits import DESCRIPTIONS,DispatchClock,SupplyTraits
 from war_ground import slope_links
 from dataclasses import dataclass,replace
 
@@ -68,7 +69,7 @@ class Routes:
         self.generation=0
         self.rallies={}
 
-    def update(self,gates,ownership,intel=None,charm=None):
+    def update(self,gates,ownership,intel=None,charm=None,extra_reach=None):
         key=gate_key(gates),tuple(sorted(ownership.items())),getattr(gates,'keepers',())
         if self.key!=key:
             self.key=key
@@ -82,7 +83,8 @@ class Routes:
         self.intel=intel or {}
         if gates is None:return []
         return [Post(i,ownership[i],size,*centre(self.sc.forts[i]),
-                     self.intel.get((ownership[i],i),0),(charm or {}).get((ownership[i],i),0))
+                     self.intel.get((ownership[i],i),0),(charm or {}).get((ownership[i],i),0),
+                     (extra_reach or {}).get(i,0))
                 for i,size in self.sizes.items() if i in ownership]
 
     def edge(self,a,b,held,gates):
@@ -146,16 +148,17 @@ class Routes:
 
     def area(self,p):
         zhi=self.intel.get((p.team,p.site),0)
+        key=zhi,p.extra_reach
         current=self.cache.get(p.site)
-        if current and current[0]==zhi:return current[2]
-        depth,farthest=self.depths_from_base(p,zhi>0)
-        limit=reach_limit(farthest,zhi)
+        if current and current[0]==key:return current[2]
+        depth,farthest=self.depths_from_base(p,zhi>0 or p.extra_reach>0)
+        limit=min(farthest,reach_limit(farthest,zhi)+p.extra_reach)
         if current and current[1]==limit:
             result=current[2]
         else:
             area={a for a,n in depth.items() if n<=limit}
             result=area,self.search(p,self.sc.forts[p.site],area)
-        self.cache[p.site]=(zhi,limit,result)
+        self.cache[p.site]=(key,limit,result)
         return result
 
     def search(self,p,start,area,end=None):
@@ -204,7 +207,7 @@ class Routes:
         keepers=getattr(self.gates,'keepers',())
         if (not doors or any(d[3]!=1 for d in doors) or not keepers or
                 set(keepers)!={p.team} or p.site not in self.held[p.team]):return
-        intel=self.intel.get((p.team,p.site),0)
+        intel=self.intel.get((p.team,p.site),0),p.extra_reach
         if p.site not in self.rallies or self.rallies[p.site][0]!=intel:
             self.rallies[p.site]=(intel,self.rampart_paths(p,node,doors))
         paths=self.rallies[p.site][1]
@@ -353,6 +356,37 @@ def player_post(field,sg):
     if 0<hp<=maximum<=20000 and 0<x<96000 and 0<z<96000:
         return PlayerPost(unit,role,(x/1000,z/1000),field.scene.base_at(x,z))
 
+def officer_position(sg,ab,q):
+    # A visible, verified leader can stand across the base boundary
+    # from the formation anchor. Retain the native coordinate precision.
+    if ab is not None and q.observed is not None and q.active&1 and 0<q.actor<150:
+        x,z=struct.unpack_from('<f4xf',ab,728*q.actor+20)
+        if 0<x<96000 and 0<z<96000:return x,z
+    return (q.x,q.z) if q.sub else struct.unpack_from('<f4xf',sg,owner(q.owner))
+
+
+def supply_traits(field,sg,ab,groups,posts,paused,player):
+    from personality import LABELS
+    traits=SupplyTraits()
+    sc=field.scene
+    inactive=paused.union(field.confusion.effects())
+    for q in groups.values():
+        tags=LABELS.get(q.role,())
+        if (not tags or q.owner in inactive or not q.count or not is_general(q)
+                or q.observed is not None and q.observed<=0
+                or q.active&1 and q.observed is None
+                or sg[owner(q.owner)+68]&15
+                or not any(tag in DESCRIPTIONS for tag in tags)):continue
+        if q.owner>=36 and not live(sc,q.owner,sg,owner(q.owner)):continue
+        x,z=officer_position(sg,ab,q)
+        if not (0<x<96000 and 0<z<96000):continue
+        traits.add(tags,q.owner,q.team,x/1000,z/1000,sc.base_at(x,z),posts)
+    if player and player.unit not in inactive and not sg[owner(player.unit)+68]&15:
+        traits.add(LABELS.get(player.role,()),player.unit,0,*player.pos,player.site,posts)
+    traits.finish()
+    return traits
+
+
 def contested_posts(sc,sg,groups,posts,ab=None,player=None):
     """Restrict only occupied base footprints, independently of doors and combat."""
     teams={p.site:p.team for p in posts}
@@ -366,16 +400,7 @@ def contested_posts(sc,sg,groups,posts,ab=None,player=None):
         if (not q.count or not is_general(q) or
                 (q.observed is not None and q.observed<=0)):continue
         if q.owner>=36 and not live(sc,q.owner,sg,owner(q.owner)):continue
-        # Field only publishes observed HP for a validated, loaded leader.
-        # Its body can be on the opposite side of the base boundary from
-        # the formation anchor. Retain the original game-space precision.
-        pos=None
-        if ab is not None and q.observed is not None and q.active&1 and 0<q.actor<150:
-            x,z=struct.unpack_from('<f4xf',ab,728*q.actor+20)
-            if 0<x<96000 and 0<z<96000:pos=x,z
-        if pos is None:
-            pos=(q.x,q.z) if q.sub else struct.unpack_from('<f4xf',sg,owner(q.owner))
-        x,z=pos
+        x,z=officer_position(sg,ab,q)
         site=sc.base_at(x,z)
         if site not in teams:continue
         if q.team!=teams[site]:contested.add(site)
@@ -471,6 +496,8 @@ class SupplyField:
         self.routes=Routes(scene)
         self.waves={}
         self.last=None
+        self.clock=DispatchClock()
+        self.traits=SupplyTraits()
         self.sent=self.joined=0
         self.descending={}
         self.charm={}
@@ -577,14 +604,16 @@ class SupplyField:
         self.waves[j]=w
         return w
 
-    def dispatch(self,field,frame,sg,tg,groups,leaders,posts,paused,ab=None,player=None):
+    def dispatch(self,field,frame,sg,tg,groups,leaders,posts,paused,ab=None,player=None,restricted=None):
         sc=field.scene
         # Recheck the full footprint at departure only. Existing physical
         # waves remain in play, and a cleared post recovers its usual reach.
-        restricted=contested_posts(sc,sg,groups,posts,ab,player)
+        if restricted is None:restricted=contested_posts(sc,sg,groups,posts,ab,player)
         choices=[]
         busy={w.owner for w in self.waves.values()}
-        stock={p.site:recruits(QUOTAS[p.size-1],p.zhi) for p in posts}
+        stock={p.site:100*self.traits.quota(p,p.site in restricted) for p in posts}
+        remaining=dict.fromkeys(stock,30)
+        recipients={}
         self.routes.heads={}
         for i,q in leaders.items():
             if i in paused or i in busy or not q.leader or not q.hp:continue
@@ -631,14 +660,19 @@ class SupplyField:
                     k,_,full,dist=max(rows,key=lambda r:(r[2],r[1],-r[0]))
                     limit=min(sum(r[1] for r in rows),full-int(k!=j))
                     if limit:
+                        recipients[i]=(q.team,*self.routes.heads[k])
                         choices.append((dist[0],post.site,i,-limit,dist[1],k,j,post,link,
                                         tuple(r[0] for r in rows)))
+        self.traits.support(recipients)
         for _,site,i,negative,_,k,j,post,link,targets in sorted(choices,key=lambda c:c[:7]):
             if i in busy or not stock[site]:continue
-            n=min(-negative,stock[site])
+            cost=self.traits.cost(site,i)
+            n=min(-negative,stock[site]//cost,remaining[site])
+            if not n:continue
             w=self.spawn(field,frame,sg,tg,post,i,link,j,k,n,targets)
             if not w:continue
-            stock[site]-=n
+            stock[site]-=n*cost
+            remaining[site]-=n
             busy.add(i)
             if w.drops:self.descending[i]=j
 
@@ -750,7 +784,7 @@ class SupplyField:
                 self.waves.pop(j)
                 continue
             if not close and ownership.get(w.post)==w.team:
-                rates[j]=speed_factor(self.charm.get((w.team,w.post),0))
+                rates[j]=self.traits.speed(i,self.charm.get((w.team,w.post),0))
         field.march.reinforcements(field,frame,sg,tg,ab,moving,rates)
 
     def step(self,field,frame,sg,tg,ab,groups,leaders,ownership,gates,paused,
@@ -761,7 +795,8 @@ class SupplyField:
         for i in range(2,36):
             if sg[owner(i)+71]&4:self.switch(field,sg,i)
         held={i:t for i,t in ownership.items() if not sg[owner(i+60)+68]&15}
-        player=player_post(field,sg) if self.player_units else None
+        body=player_post(field,sg)
+        player=body if self.player_units else None
         if player and player.unit not in paused and held.get(player.site)==0:
             # Preserve the independent highest resident 智 and 魅, including
             # any higher value already supplied by an allied general.
@@ -771,17 +806,24 @@ class SupplyField:
             intel[key]=max(zhi,intel.get(key,0))
             charm[key]=max(mei,charm.get(key,0))
         self.charm=charm or {}
-        last=self.last if self.last is not None else max(0,frame-1)
         self.last=frame
-        due=frame//PERIOD>last//PERIOD
+        eligible={i:(held[i],size,*centre(field.scene.forts[i]))
+                  for i,size in self.routes.sizes.items() if i in held}
+        self.traits=supply_traits(field,sg,ab,groups,eligible,paused,body)
+        due=self.clock.advance(frame,{i:held[i] for i in eligible},self.traits.intervals)
         if (due and held) or self.waves:
             gates=siege_gates(field.scene,field.g.read,field.p,gates)
-        sources=self.routes.update(gates,held,intel,self.charm)
+        sources=self.routes.update(gates,held,intel,self.charm,self.traits.reach)
         self.physical(field,frame,sg,tg,ab,leaders,paused,held,gates)
+        restricted=contested_posts(field.scene,sg,groups,sources,ab,player) if sources and (
+            due or self.traits.mobilize) else {}
         if sources and due:
-            self.dispatch(field,frame,sg,tg,groups,leaders,sources,paused,ab,player)
+            self.dispatch(field,frame,sg,tg,groups,leaders,[p for p in sources if p.site in due],
+                          paused,ab,player,restricted)
         stations={str(p.site):dict(team=p.team,zhi=p.zhi,mei=p.mei,
-                   quota=recruits(QUOTAS[p.size-1],p.zhi),extension=round(100*reach_bonus(p.zhi),1),
+                   quota=self.traits.quota(p,p.site in restricted),extension=round(100*reach_bonus(p.zhi),1),
+                   period=self.traits.intervals.get(p.site,PERIOD_SECONDS),extra_reach=p.extra_reach,
+                   cost=100-self.traits.saving.get(p.site,0),
                    speed=round(speed_factor(p.mei),3)) for p in sources}
         marches=[]
         for j,w in self.waves.items():

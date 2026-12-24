@@ -166,7 +166,8 @@ def protected(index):
     return frozenset(locked)
 
 class Plan:
-    def __init__(self,index,d=None,*,legacy_layout=False):
+    def __init__(self,index,d=None,*,legacy_layout=False,split_player=True):
+        self.split_player=split_player and not legacy_layout
         self.legacy_layout=legacy_layout
         self.scene=base(index)
         self.slots=extension_slots(self.scene)
@@ -257,6 +258,11 @@ class Plan:
                 # A player escort can use two of three contingent patrol slots.
                 # Keep one slot for its physical replacements. Opening owners,
                 # both gate waves and every garrison still fit.
+                if self.split_player and len(self.player)>1:
+                    # An empty native row (e.g. 18) has no terminal slot.
+                    # Recalculate if the player fills it later.
+                    from player_company import reserve_capacity
+                    return reserve_capacity(self)-1
                 return n-len(WALLS[idx])-(1 if self.player else 3)
             return n-len(WALLS.get(idx,()))-SUPPORT_GROUPS-1
         # Single player skips P2 and its reserve, so 35 reserves minus
@@ -313,6 +319,9 @@ class Plan:
     def loading_space(self,side):
         return sum((30-next_member(r))//2 for i,r in enumerate(self.staged) if self.host(i,r,side))
     def check_guard_space(self):
+        if self.player and self.split_player:
+            from player_company import check_reserves
+            check_reserves(self)
         gates=len(WALLS.get(self.scene.index,()))
         if gates:
             check(self.loading_space(0)>=gates,'每道城門需預留一個開場友軍小隊位置')
@@ -329,7 +338,7 @@ class Plan:
         return (2<=i<36 and r[1]==side and r[6]==0 and
                 (r[12] in ROLES or (i in self.created and squad_type(r))) and
                 next_member(r)<=28 and -1 not in r[12:next_member(r):2])
-    def stage(self,source):
+    def stage(self,source,*,keep_host=None):
         # Load added models through the native squad loader. No new fixed
         # records, and never change the order of a host's own members.
         rows=copy.deepcopy(source[:36])
@@ -337,7 +346,8 @@ class Plan:
         for j in sorted(self.created.intersection(EXTRA),key=lambda j:(-next_member(source[j]),j)):
             r=source[j]
             block=r[12:next_member(r)]
-            candidates=[i for i,h in enumerate(rows) if self.host(i,h,r[1]) and next_member(h)+len(block)<=30]
+            candidates=[i for i,h in enumerate(rows) if i!=keep_host and
+                        self.host(i,h,r[1]) and next_member(h)+len(block)<=30]
             check(candidates,'已無同陣營的編隊空間，請先移除一支小隊')
             i=min(candidates,key=lambda i:(rows[i][12] not in ROLES,rows[i][12]<41,
                                           i in self.scene.commanders,next_member(rows[i]),i))
@@ -364,13 +374,13 @@ class Plan:
                 while n>cap:
                     n-=cap
                     pending.setdefault(i,[]).append((model,t,min(n,cap)))
-        from player_company import groups,install
+        from player_company import groups,install,packing_budget
         own=groups(self.player)
         check(len(own)<=8,'玩家部隊最多可用八個實體小隊，請減少人數')
         self.packed=0
         if not self.legacy_layout:
             from squad_packing import compact
-            self.packed=compact(self.field,pending,self.native_limit()-len(own),
+            self.packed=compact(self.field,pending,packing_budget(self,len(own),pending),
                                 named=self.scene.index==202,need_slot=bool(own) or repack)
         elif pending:check(self.remaining()>=0,'本關編隊空間不足，請減少人數')
         self.staged,self.bindings=self.stage(self.field)
@@ -806,11 +816,12 @@ def extend(sc):
         # way they were staged, so a helper started mid-session still binds.
         share=doc.pop('_share',False)
         compact_layout=doc.pop('_compact',False)
+        split_player=doc.pop('_player_squads',False)
         # An older battle may be running during an upgrade. Reconstruct
         # its exact layout before interpreting any per-slot counts.
         for legacy in ((False,) if compact_layout else (True,False)):
             try:
-                plan=Plan(sc.index,doc,legacy_layout=legacy)
+                plan=Plan(sc.index,doc,legacy_layout=legacy,split_player=split_player)
                 if guards:plan.stage_walls()
                 plan.models=plan.model_overflow(bodies,share)
                 # The current or previous launcher may still own this session.
@@ -1038,6 +1049,7 @@ def sync(restore=False,archive=None,plans=None,bodies=None,*,campaign_events=Fal
         if plan and (plan.bindings or plan.models or plan.wall or plan.counts or plan.packed):
             doc=dict(plan.doc)
             if not plan.legacy_layout:doc['_compact']=True
+            if plan.split_player and plan.player:doc['_player_squads']=True
             if bodies:doc.update(_bodies=bodies,_share=True)
             if plan.wall:doc['_wall']=True
             atomic(snapshot(index),json.dumps(doc).encode('utf8'))

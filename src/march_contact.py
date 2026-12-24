@@ -7,6 +7,7 @@ from campaign import ROLES
 from factions import enemies_bases, hostile_army, native_side, opponents_of, own_bases
 from orders import Offline, attack, capture, guard, hold, waypoint, shortname, validpoint
 from retreat_speed import point
+from personality import LABELS
 from story_ai import players
 from stratagems import FPS
 from vision import Scout, clear_path
@@ -22,6 +23,7 @@ class Encounter:
     target: int
     identity: tuple = ()
     origin: tuple = ()
+    pursuit: bool = False
 
 
 @dataclass
@@ -34,6 +36,9 @@ class March:
     contact: Encounter = None
     defense: tuple = ()
     arrived_at: int | None = None
+    # An interrupted native order (outside a paid waypoint march).
+    saved: tuple = ()
+    pursuit: Encounter = None
 
     @property
     def site(self):
@@ -63,8 +68,7 @@ def watch(c, batch):
     c.marches[i] = March(side, role, goal, c.token, c.b.frame, defense=defense)
 
 
-def native(b, i, march):
-    """Yield to a changed objective, including a replacement by the scenario."""
+def order_row(b, i):
     raw = b.read(0x75d498, 4)
     if len(raw) != 4:
         return None
@@ -74,9 +78,23 @@ def native(b, i, march):
     row = b.read(root+144*i, 144)
     if len(row) != 144 or b.read(0x75d498, 4) != raw:
         return None
-    owner, _, target, _, _, kind, mode = unpack_from('<7I', row, 88)
+    owner, = unpack_from('<I', row, 88)
     if owner != i or not row[120] & 1:
         return False
+    return row
+
+
+def original(row):
+    # Ignore the engine's transient attack target at +116.
+    return row[96:100], row[108:116], row[32:44], row[129], row[133]
+
+
+def native(b, i, march):
+    """Yield to a changed objective, including a replacement by the scenario."""
+    row = order_row(b, i)
+    if not row:
+        return row
+    _, _, target, _, _, kind, mode = unpack_from('<7I', row, 88)
     contact = march.contact
     if contact and contact.kind == 3:
         return kind == 3 and target == contact.target
@@ -86,6 +104,8 @@ def native(b, i, march):
         site = contact.target
         return (kind == 4 and row[129] == site and b.scene.cells.get(row[133]) == site
                 and point(row, 32) == b.scene.forts[site])
+    if march.saved:
+        return original(row) == march.saved[0]
     if march.site is not None:
         return (kind == 6 and row[129] == march.site
                 and b.scene.cells.get(row[133]) == march.site and point(row, 32) == march.goal)
@@ -181,15 +201,106 @@ def opponents(c, side, state, human):
             yield d
 
 
+def rash_contact(c, i, march, state, human, src):
+    """莽撞 acquires locally, then keeps the same visible retreating column.
+
+    A real attack link to a standing enemy interrupts this trait. Mere
+    proximity to an uninvolved formation does not. No blind map searches.
+    """
+    if '莽撞' not in LABELS.get(src.role,()):
+        return
+    side = march.side
+    foes = set(hostile_army(c.b,side)) - human
+    routed = foes & c.sight.withdrawing
+    if not routed:
+        return
+    posts = state.get('postures',{})
+    post = posts.get(str(i),posts.get(i,{}))
+    links = set(post.get('opponents',())) if (
+        post.get('role',src.role)==src.role and post.get('slot',src.slot)==src.slot) else set()
+    engaged = (links & foes) - routed - c.sight.inactive
+    def candidate(j):
+        if j not in c.b.units or j in c.hidden or not c.visible(j,side):
+            return
+        d = chief(c,j)
+        if not d:return
+        return d, (j,d.team,d.role,d.slot)
+    if engaged:
+        # May be incoming fire against a subordinate. Avoid running far
+        # from the column to chase a distant shooter.
+        close = []
+        for j in engaged:
+            info = candidate(j)
+            if info and nearby(c.sight,src,info[0]):
+                d, identity = info
+                close.append((dist((src.x,src.z),(d.x,d.z)),j,identity,(d.x,d.z)))
+        if close and (march.pursuit or march.contact):
+            _,j,identity,origin = min(close)
+            if march.contact and march.contact.identity==identity:return march.contact
+            return Encounter(3,j,identity,origin)
+        return
+    choices = []
+    for j in sorted(routed):
+        info = candidate(j)
+        if not info:continue
+        d, identity = info
+        if march.pursuit and march.pursuit.identity==identity:
+            return march.pursuit
+        if not nearby(c.sight,src,d):continue
+        if not c.sight.spotted(d.team,(d.x,d.z),d.y,observer_side=side):continue
+        choices.append((j not in links,dist((src.x,src.z),(d.x,d.z)),j,identity,(d.x,d.z)))
+    if choices:
+        _,_,j,identity,origin = min(choices)
+        return Encounter(3,j,identity,origin,True)
+
+
+def watch_rash(c, human):
+    """Remember only native objectives that we can resume safely."""
+    b=c.b
+    for i,role in tuple(b.roles.items()):
+        if (i in c.marches or i in human or i in c.relief or i not in b.units
+                or '莽撞' not in LABELS.get(role,())):continue
+        side=native_side(i)
+        if side is None:continue
+        m=March(side,role,(),c.token,b.frame-6)
+        if not eligible(c,i,m,c.status):continue
+        src=chief(c,i)
+        if not src or not rash_contact(c,i,m,c.status,human,src):continue
+        row=order_row(b,i)
+        if not row:continue
+        kind,mode=unpack_from('<2I',row,108)
+        goal=point(row,32)
+        if kind in (4,6):
+            site=row[129]
+            if (site not in (enemies_bases(b,side) if kind==4 else own_bases(b,side))
+                    or not goal or b.scene.forts.get(site)!=goal or b.scene.cells.get(row[133])!=site):
+                continue
+            resume=(capture if kind==4 else guard)(i,site)
+        elif kind==5 and mode==5 and goal:
+            resume=hold(i,*goal)
+        elif kind in (0,1,2):
+            resume=hold(i,*validpoint(b.units[i]))
+        else:
+            # Explicit attacks, escorts and script-only movement have
+            # their own owner and must never be converted to a local hunt.
+            continue
+        m.saved=original(row),tuple(resume)
+        c.marches[i]=m
+
+
 def encounter(c, i, march, state, human):
     """An ordered column engages locally, never through a shut gate or cliff."""
     b, sight, side = c.b, c.sight, march.side
     src = chief(c, i)
     if src is None:
         return
+    rash = rash_contact(c,i,march,state,human,src)
+    if rash or march.saved:
+        return rash
     forts = enemies_bases(b, side)
     current = march.contact
     nearby_pursuit = None
+    current_gap = None
     candidates = []
     for d in opponents(c, side, state, human):
         j = d.owner
@@ -201,11 +312,12 @@ def encounter(c, i, march, state, human):
             continue
         gap = dist((src.x, src.z), (d.x, d.z))
         if same:
-            # Origin drift limits the extra pursuit range. An enemy still
-            # in ordinary contact is a valid opponent even after circling.
+            # A temporary encounter is not a named attack. Compare it
+            # with every local opponent on either side, including P1.
             if gap <= CONTACT:
-                return current
-            if dist(current.origin, (d.x, d.z)) <= LEASH:
+                current_gap = gap
+            elif dist(current.origin, (d.x, d.z)) <= LEASH:
+                # Only this existing contact can use the pursuit leash.
                 nearby_pursuit = current
         else:
             # A previous contact may have returned after a retreat, a
@@ -213,14 +325,18 @@ def encounter(c, i, march, state, human):
             candidates.append((gap, j, identity, (d.x, d.z)))
     if candidates:
         best = min(candidates)
+        if current_gap is not None and current_gap <= best[0]:
+            return current  # retain the original encounter and origin on ties
         # A stable split between marching columns, even when P1 occupies
-        # slot zero. Never break an existing contact or bias a closer unit.
+        # slot zero. A tie must not introduce a player preference.
         if state.get('player_target') == 'npc' and any(
                 gap == best[0] and j in human for gap,j,_,_ in candidates):
             ties = sorted(row for row in candidates if row[0] == best[0])
             best = ties[i % len(ties)]
-        _, j, identity, origin = best
+        gap, j, identity, origin = best
         return Encounter(3, j, identity, origin)
+    if current_gap is not None:
+        return current
     if nearby_pursuit:
         return nearby_pursuit
     # Resume taking the base once the immediate officer threat has cleared.
@@ -296,6 +412,8 @@ def update(c, status):
     human = players(b)
     if human is None:
         return
+    if c.sight.withdrawing:
+        watch_rash(c,human)
     for i, march in tuple(c.marches.items()):
         if (march.token and march.token != c.token or i in human
                 or not eligible(c, i, march, c.status)):
@@ -313,8 +431,15 @@ def update(c, status):
         if end == 'unknown':
             continue
         next_contact = None if end else encounter(c, i, march, c.status, human)
+        if (old and next_contact and old.identity and old.identity==next_contact.identity
+                and old.pursuit!=next_contact.pursuit):
+            # The same live enemy has begun or finished withdrawing.
+            # Retain SM5's existing attack rather than restarting its AI.
+            march.contact = next_contact
+            march.pursuit = next_contact if next_contact.pursuit else None
+            continue
         if next_contact == old:
-            if end:
+            if end or (march.saved and not old):
                 del c.marches[i]
             elif old is None and not march.defense:
                 # The engine snaps the waypoint. Keep checking through the
@@ -326,7 +451,13 @@ def update(c, status):
                 elif b.frame - march.arrived_at >= FPS:
                     del c.marches[i]
             continue
-        if end == 'lost':
+        if march.saved and next_contact is None:
+            cmd = list(march.saved[1])
+            label = '恢復原任務'
+            if cmd[3] in (4,6) and cmd[7] not in (
+                    enemies_bases(b,march.side) if cmd[3]==4 else own_bases(b,march.side)):
+                cmd,label = hold(i,*validpoint(b.units[i])),'原地防守'
+        elif end == 'lost':
             # Never keep a temporary pursuit or issue guard on a lost fort.
             cmd, label = hold(i, *validpoint(b.units[i])), '據點失守，原地防守'
         elif next_contact is None and march.defense:
@@ -339,7 +470,7 @@ def update(c, status):
             cmd, label = capture(i, site), '沿途攻'+b.scene.bases[site]
         else:
             enemy = next_contact.target
-            cmd, label = attack(i, enemy), '沿途迎擊'+('主角' if enemy in human else shortname(enemy))
+            cmd, label = attack(i, enemy), ('莽撞追擊' if next_contact.pursuit else '沿途迎擊')+('主角' if enemy in human else shortname(enemy))
 
         def confirm():
             c.refresh_sight()
@@ -350,6 +481,9 @@ def update(c, status):
                 return False
             if end:
                 return end != 'lost' or cmd == hold(i, *validpoint(b.units[i]))
+            if march.saved and not next_contact and cmd[3] in (4,6):
+                if cmd[7] not in (enemies_bases(b,march.side) if cmd[3]==4 else own_bases(b,march.side)):
+                    return False
             check = encounter(c, i, march, state, now)
             return check == next_contact or bool(check and next_contact and check.identity
                                                 and check.identity == next_contact.identity)
@@ -363,8 +497,12 @@ def update(c, status):
                 march.start = b.frame
                 march.arrived_at = None
                 march.contact = next_contact
+                if next_contact and next_contact.pursuit:
+                    march.pursuit = next_contact
+                elif not next_contact or not march.pursuit or march.pursuit.target not in c.sight.withdrawing:
+                    march.pursuit = None
                 c.states[i] = label
-                if end:
+                if end or (march.saved and not next_contact):
                     del c.marches[i]
         except Offline:
             pass

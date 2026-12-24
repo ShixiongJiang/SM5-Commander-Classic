@@ -1,6 +1,6 @@
 """A single willing officer takes part of a leader's actual, settled HP loss."""
 from dataclasses import dataclass
-from balance import is_officer,is_general,SUPPORT_RADIUS,SUPPORT_HEIGHT
+from balance import is_officer,is_general,SUPPORT_RADIUS,SUPPORT_HEIGHT,unshared_point
 
 SHARE=.30
 MIN_GUARD_HP=300.        # tenths of one percent
@@ -119,14 +119,18 @@ def plan(groups,cmd,previous,current,out,shield,rounding=None):
         q,pre,post=wounded[owner]
         reduction=discount(g.role)
         factor=cmd.stats[q.slot].hp/cmd.stats[g.slot].hp*(1.-reduction)
-        saved=min((pre-post)*SHARE,(available-MIN_GUARD_HP)/factor)
+        # Soldiers may have already paid part of this loss. Preserve the
+        # same final point when a deputy or a guarding formation steps in.
+        remaining=pre-post-unshared_point(cmd,q)
+        if remaining<=1e-7:continue
+        saved=min((pre-post)*SHARE,(available-MIN_GUARD_HP)/factor,remaining)
         # Distant HP is stored in whole thousandths. Round each endpoint
         # once, allowing neither a free reduction nor a cost without relief.
         if rounding is not None and not (q.active|g.active)&1:
-            saved,cost=rounding.amounts(q,g,factor,saved,pre-post,available-MIN_GUARD_HP)
+            saved,cost=rounding.amounts(q,g,factor,saved,remaining,available-MIN_GUARD_HP)
         else:
             if not q.active&1:
-                saved=min(round(saved),int((available-MIN_GUARD_HP)/factor+1e-8))
+                saved=min(round(saved),int(remaining+1e-8),int((available-MIN_GUARD_HP)/factor+1e-8))
             cost=saved*factor
             if not g.active&1:cost=round(cost)
         if min(saved,cost)<1e-5:continue

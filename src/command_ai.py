@@ -1,17 +1,19 @@
 """F6 / F7 orders and automatic plans for native single-player formations."""
 from orders import *
+import fancheng_defense
 from factions import opponents_of, enemies_bases, cpu_side, rivals
 from campaign import ROLES
 import json
 from confusion import FPS,send_signal
-from command_points import Points,UNIT,MASS_COST,guandu_income_side,commander_leadership,site_bonuses
+from command_points import Points,UNIT,order_cost,MASS_COST,guandu_income_side,commander_leadership,site_bonuses
 from advisers import assignments as army_advisers
 from strategy_points import StrategyPoints
 from order_notices import OrderFeed,announce
 import strategy_orders
 import capture_recheck
 import march_contact
-from vision import MELEE,clear_path,ranges,FORTS_OFFSET,FORT_SIZE,last_commander
+import guard_routing
+from vision import MELEE,clear_path,ranges,FORTS_OFFSET,FORT_SIZE,public_commander
 from base_recovery import retreat_owners
 from field_orders import IDLE_RADIUS,WAIT as GUARD_WAIT,PREPARE,assault_origin
 from personality import order_trait,outdoor_assault
@@ -43,6 +45,7 @@ class Controller:
         self.plans={}
         self.targets={}
         self.guard_acks={}
+        self.guard_routes={}
         self.identities={i:b.roles[i] for i in b.units if native_side(i) is not None and i in b.roles}
         self.sides={i:native_side(i) for i in self.identities}
         self.start_collapsed=False
@@ -80,6 +83,8 @@ class Controller:
             from story_ai import Story
             from story_control import StoryControl
             self.story_control=StoryControl(b)
+            if b.scene.index==231:
+                b.fan_defense=fancheng_defense.CastleDefense(b.scene)
             story=Story(b.scene)
             if story.launch or story.reserves:self.story=story
         self.storm_intent={}
@@ -147,11 +152,13 @@ class Controller:
         return guard.reason(self.b,i) if guard else ''
     def sync_story_control(self):
         if self.story_control:self.story_control.sync(self)
-    def order_allowed(self,side,i=None):
+        castle=getattr(self.b,'fan_defense',None)
+        if castle:castle.update(self.b,self.b.start-0xc7320,self.b.frame)
+    def order_allowed(self,side,i=None,cost=1):
         if i in self.stagger or self.story_block(i):return False
         if self.points is None:return True
         self.points.reconcile(self.jobs)
-        return self.points.can(side,i)
+        return self.points.can(side,i,cost)
     strategy_allowed=strategy_orders.allowed
     strategy_targets=strategy_orders.targets
     strategy_block=strategy_orders.block
@@ -221,6 +228,7 @@ class Controller:
                     or i in self.hidden or i in self.busy or i in self.stagger
                     or i in inactive or i in withdrawing or i in self.retiring
                     or self.story_block(i) or not self.can_retreat(i) or distance(b.units[i],center)>radius):continue
+            if base is not None and not fancheng_defense.permits(b,i,'撤退',base):continue
             result[i]=base
         return result
 
@@ -229,7 +237,7 @@ class Controller:
         if not self.mass_enabled(side):return ()
         b=self.b
         troops=(('敵將',i) for i in hostile_army(b,side) if 2<=i<60 and i in b.units
-                 and i not in self.hidden and b.roles.get(i) is not None
+                 and (i not in self.hidden or public_commander(self,i,side)) and b.roles.get(i) is not None
                 and self.identities.get(i)==b.roles.get(i) and self.visible(i,side))
         posts=(('攻城',j) for j in FORTS if j in enemies_bases(b,side))
         return (*troops,*posts)
@@ -247,7 +255,8 @@ class Controller:
         if target is not None and target not in self.mass_attack_targets(side):return {}
         # Use the same formation heads, player exclusions and radius as 大撤退.
         return {i:target for i in self.mass_preview(center,radius,side)
-                if not self._cannot_attack(i,self.status)}
+                if not self._cannot_attack(i,self.status)
+                and (target is None or fancheng_defense.permits(self.b,i,*target))}
 
     def mass_attack(self,center,radius,side=0,target=None):
         require(self.mass_enabled(side),'觀戰模式不可下令')
@@ -418,7 +427,7 @@ class Controller:
         if routed:
             self.states[i]='撤離中，結束突擊'
             return
-        if self.story_block(i) or scripted and phase not in ('engage','hold'):
+        if (self.story_block(i) or scripted and phase not in ('engage','hold')):
             # Invalid or interrupted authorisations cannot rewrite a story route.
             self.states[i]='劇情行軍'
             return
@@ -471,16 +480,16 @@ class Controller:
         if i==0:return side==0
         if i not in self.b.units:return False
         if i in army(side):return True
-        if i in self.hidden or i not in hostile_army(self.b,side):return False
+        if i not in hostile_army(self.b,side):return False
+        if public_commander(self,i,side):return True
+        if i in self.hidden:return False
         if not self.frame or not hasattr(self.b,'sight'):return True
-        public=last_commander(self.sight,i,side)
-        if public and public.role==self.b.roles.get(i) and public.team==self.side(i):return True
         return bool(self.sight and (self.sight.observer(i,observer_side=side) if three_way(self.b) else self.sight.observer(i)))
     def map_position(self,i,side):
         if not self.visible(i,side):return None
         if i in hostile_army(self.b,side) and self.frame and self.sight:
-            public=last_commander(self.sight,i,side)
-            if public and public.role==self.b.roles.get(i) and public.team==self.side(i):return public.x,public.z
+            public=public_commander(self,i,side)
+            if public:return public.x,public.z
             return self.sight.location(i,observer_side=side) if three_way(self.b) else self.sight.location(i)
         return self.b.units.get(i)
     def spotter(self,i,point=None,height=None,concealed=False):
@@ -517,7 +526,7 @@ class Controller:
             return '已暴露　原地待敵　近戰出擊 %.1f秒'%(left/FPS)
         if i in self.hidden:
             if self.states.get(i)=='等待確認視野':return '隱藏中　等待確認視野'
-            return '隱藏中　一般正面 2.5 格　留意眼力、伏龍'
+            return '隱藏中　一般正面 2.5 格　留意眼力'
         if i in self.unseen:return '隱藏準備 %.1f秒'%((self.unseen[i]+rule.hide*FPS-self.frame)/FPS)
         if i not in self.b.units:return ''
         seen=self.watch(i)
@@ -675,6 +684,7 @@ class Controller:
         name=shortname(i)
         self.capture_checks.pop(i,None)
         self.marches.pop(i,None)
+        self.guard_routes.pop(i,None)
         data=(i,cmd,name+' '+label,after,extras,wake,self.identities.get(i),self.goal(cmd),self.side(i),base)
         self.targets.pop(i,None)
         self.guard_acks.pop(i,None)
@@ -689,6 +699,7 @@ class Controller:
         if not automatic or paid:self.sync_story_control()
         reason=self.story_block(i)
         require(not reason,reason)
+        require(fancheng_defense.permits(b,i,kind,target),fancheng_defense.REASON)
         if kind in strategy_orders.KINDS:
             require(automatic==paid,'電腦施計必須支付策略點')
             if isinstance(b,Bridge):
@@ -728,7 +739,8 @@ class Controller:
             require(target in self.retreat_sites(side,live or self.status),'目的地交戰中或已易手，請另選據點')
             require(self.can_redirect(i,target),'已在撤往此據點')
         elif kind in ('敵將','護衛'):
-            require(target in b.units and target!=i and target not in self.hidden,'請選擇在場的目標')
+            require(target in b.units and target!=i and (target not in self.hidden or
+                    kind=='敵將' and public_commander(self,target,side)),'請選擇在場的目標')
             require(target in (hostile_army(b,side) if kind=='敵將' else army(side)),'目標無效')
             if kind=='敵將':require(self.visible(target,side),'目標不在視野內')
             else:require(not self.guarding(target,side),'目標正在護衛其他部隊，請另選友軍')
@@ -766,7 +778,7 @@ class Controller:
             else:
                 cmd=(hold if stay or kind in ('守點','隱藏') else waypoint)(i,*dest)
         else:raise Offline('選擇一道軍令')
-        if billed:require(self.order_allowed(side,i),'軍令不足，請等待回復')
+        if billed:require(self.order_allowed(side,i,order_cost(kind)),'軍令不足，請等待回復')
         # A new order supersedes a preparatory hold still awaiting acceptance.
         self.trap_requests.pop(i,None)
         from wall_assault import forget
@@ -891,6 +903,10 @@ class Controller:
                 return
             if deferred:return
             self.jobs.popleft()
+            # A rejected paid concealment job never armed. Do not leave a
+            # free hide on the next tick if its scout report went stale.
+            if batch and batch[1] and batch[1][0]=='隱藏' and i not in self.manual and self.hiding(i):
+                self.cancel_hide(i)
             same_owner=i in b.units and b.roles.get(i)==owner and i in army(side)
             if lost_route and same_owner and base in bases_for(b,side):
                 # Replan against the newly observed doors. A different open
@@ -980,6 +996,7 @@ class Controller:
         if batch and isinstance(b,Bridge):
             capture_recheck.watch(self,batch)
             march_contact.watch(self,batch)
+            guard_routing.watch(self,batch)
     def deploy_escort(self):
         b=self.b
         for i,parent in list(self.assignments.items()):
@@ -1083,7 +1100,14 @@ class Controller:
             self.story.step(self)
         if self.status.get('script_contacts'):self.script_ambushes()
         self.sync_assaults()
+        castle=getattr(b,'fan_defense',None)
+        if castle:castle.recall(self)
         strategy_orders.drive(self,combat_status)
+        # Let a local 莽撞 pursuit retain its original route before either
+        # computer commander considers buying a separate named attack.
+        routed=bool(getattr(self.sight,'withdrawing',()))
+        if routed and hasattr(b,'read'):
+            march_contact.update(self,combat_status)
         if (self.status.get('war',{}).get('mode')=='人機' or
                 three_way(b) and self.status.get('war',{}).get('mode')=='雙人'):
             from war_cpu import manage
@@ -1109,7 +1133,8 @@ class Controller:
         if self.assignments and frame>0 and not b.pending and not self.jobs and not self.inflight:
             self.deploy_escort()
         if self.capture_checks:capture_recheck.update(self,combat_status)
-        if self.marches:march_contact.update(self,combat_status)
+        if self.marches and not routed:march_contact.update(self,combat_status)
+        if self.guard_routes:guard_routing.update(self,combat_status)
         self.sync_cover()
     def script_attacker(self,i):
         # A story arrival can already have a protected objective or be under

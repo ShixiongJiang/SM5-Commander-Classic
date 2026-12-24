@@ -188,6 +188,8 @@ class Story:
                     c.trace_order(i, f'劇情突擊準備 e{e}')
 
     def request(self, c, side, kind, target, cause, priority, rush=False):
+        # The original event has already dispatched its own actors. Optional
+        # extra squads and free counterattacks are mod commander decisions.
         # One reserve per objective. A new loss supersedes an ordinary
         # support request. Never march the entire reserve as one stack.
         key = (side, kind, target)

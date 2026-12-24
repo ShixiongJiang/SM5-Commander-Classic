@@ -54,6 +54,13 @@ def exposure(cmd,chief,count):
         attack=cmd.attack(enemy)/crowd
         if attack<=1.:continue
         size=STRIKE_SIZE*((attack-1.)/b.GENERAL_ATTACK)**2
+        # 天下無雙 changes only the screening of this general's own blow.
+        # It grants no damage against an unescorted target and does not
+        # transfer to infantry, a deputy, or another attacking formation.
+        if (slot in getattr(cmd,'unrivalled',()) or
+                (enemy is getattr(cmd,'player_officer',None) and cmd.player_solo)):
+            from specialties import UNRIVALLED_BREAK
+            size*=1.+UNRIVALLED_BREAK
         if count<4*size:exposed+=(weight/crowd)*exp(-(count/size)**3)
     return min(officer_total,exposed)/sum(parts.values()) if exposed else 0.
 
@@ -83,7 +90,7 @@ def contribution(cmd,chief,members):
     base=min(b.ESCORT_LIMIT*hp,raw)
     teamwork=-expm1(-(count/COORDINATION_SIZE)**2)
     strength=base+(strength-base)*teamwork
-    strength*=b.OFFICER_HP_MULTIPLIER*cmd.readiness(chief)*(1.+extra/raw)
+    strength*=b.OFFICER_HP_MULTIPLIER*cmd.defense_readiness(chief)*(1.+extra/raw)
     gap=exposure(cmd,chief,count)
     if not gap:return strength
     # Intercept the same proportion of each eligible part. Express this

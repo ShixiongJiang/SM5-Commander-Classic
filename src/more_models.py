@@ -6,13 +6,14 @@ grows from 41 to 72 slots. The native animation manager is separate: its
 Reserve 127 MiB out of SM5's existing 248 MiB pool before a stage loads.
 Only the next allocation changes. The game owns and releases the region.
 No running allocation is resized. SM5_WIN.exe on disk stays untouched.
-Both settings require exact matches to this edition's initialization code.
+The stage's temporary lists also grow, only in an idle menu with the
+larger animation budget. All changes require exact matches to this edition.
 
 The routine is whole at every moment, even if the game were to run it between
 two writes: first the bytes to allocate grow, then the bytes to clear, then
-the count. Putting them back runs the other way. Nothing is written while a
-stage is loading, and nothing at all unless the routine is byte for byte the
-one this was written for.
+the count. Putting them back runs the other way. The motion loader gets
+room for the larger list before the game can produce it. Its stack setup
+and teardown are changed together in a single write on one page.
 """
 import struct,hashlib,time,traceback,ctypes as ct
 from ctypes import wintypes as w
@@ -109,12 +110,146 @@ def loading(g):
     if tag!=BODY_TAG:return True
     return p>=0x1000000 and not slots and not at and g.read(0x768110,4)==pack(0) and g.read(p+0x35194,4)==pack(150)
 
+# Final caches have 34 motions (including set 56 and potentially the
+# player's 39 in addition to motion 47) and 195 weapon parts. The shorter
+# lists below hold distinct motion IDs and NPC weapon grades, respectively.
+NORMAL_KITS,ROOMY_KITS=(30,27),(32,28)
+MOVE_TABLE,MOVE_TAG,PART_TABLE=0x7686b0,0x71ff6c,0x7686d0
+
+# Check both callers, the final caches and the local list destructor.
+# The progress screen only uses the counts. Its scratch output at +40
+# can reuse the first two dwords of the already consumed +B8 body output.
+# The weapon loader has exactly 28 dwords at +58 before +C8.
+KIT_GUARD=((0x5ac070,0xe0),(0x4f0640,0x2d8),(0x4f0b43,0x2c),
+           (0x50b540,0x59),(0x4eebf8,0x9d),(0x50ac80,0xf3),
+           (0x403a50,0x3f),(0x6d1f80,0x2c))
+KIT_HASH='0e1dfe8c8e3916338a1bd63d9af6a9804305107e16064566229be365bd906cd1'
+KIT_ROUTINES=(
+    # The receiving motion buffer is exactly 120 bytes. Use add esp,-128
+    # and sub esp,-128 with the argument 8 bytes further from esp.
+    (0x4f0560,0x96,'e313341a8d965f66f5a34c4b0e1525220c62831a437453576aaa04259af4bc94',
+     ((0x4f0561,0xec,0xc4),(0x4f0562,0x78,0x80),(0x4f0567,0x80,0x88),
+      (0x4f05f1,0xc4,0xec),(0x4f05f2,0x78,0x80))),
+    # Weapon scratch +2C..+9B, still below the exception record at +A0.
+    # The function spans two pages. Clear the extra word before using it.
+    (0x42af00,0x100,'7fd7b8764374f4b2da083352e201825d3ef5ab6d8e7b993ff4d4076a37ad4090',
+     ((0x42af48,108,112),(0x42af65,27,28))),
+    (0x42b000,0x8a,'484443996e243c624d7a414bc309c251c3cdc1529a2fbd45bea67e58d59f2455',
+     ((0x42b01d,27,28),)),
+    # Motion scratch +20..+9F. Both loops write each entry before use.
+    # The first word reuses the local ownership flag. Store zero (ebp)
+    # in the header pointer so exception cleanup cannot free stack data.
+    # The count at +1C and the exception record at +A0 are unchanged.
+    (0x42ad50,0x1a4,'5ecae9a9a0579a93c8aafa150ce54336730a66ff40effad7b683fc10c5713ebf',
+     ((0x42ada9,0x4c,0x6c),(0x42adb0,30,32),(0x42ae1d,0x24,0x20),
+      (0x42ae32,30,32),(0x42ae38,0x24,0x20),(0x42ae7c,0x24,0x20),
+      (0x42ae91,30,32),(0x42ae97,0x24,0x20),(0x42aebb,0x24,0x20))),
+)
+
+def kit_layout(g):
+    """Recognize only complete routines in safe installation order."""
+    if hashlib.sha256(b''.join(g.read(a,n) for a,n in KIT_GUARD)).hexdigest()!=KIT_HASH:return
+    routines=[]
+    level=0
+    for at,n,digest,edits in KIT_ROUTINES:
+        raw=g.read(at,n)
+        if len(raw)!=n:return
+        small,large=bytearray(raw),bytearray(raw)
+        for pos,old,new in edits:
+            small[pos-at]=old
+            large[pos-at]=new
+        if hashlib.sha256(small).hexdigest()!=digest:return
+        if raw==large and level==len(routines):level+=1
+        elif raw!=small:return
+        start,end=edits[0][0],edits[-1][0]+1
+        routines.append((start,bytes(small[start-at:end-at]),bytes(large[start-at:end-at])))
+    return level,routines
+
+def kit_configured(g):
+    if animation_budget(g)!=ROOMY_ANIM or capacity(g)!=MORE:return False
+    layout=kit_layout(g)
+    return bool(layout and layout[0]==len(KIT_ROUTINES))
+
+def kit_pending(g):
+    """The roster can precede the animation pool by several menu polls."""
+    if g.read(BODIES,16)!=pack(BODY_TAG,0,0,0):return False
+    stage=g.read(STAGE,4)
+    if len(stage)!=4 or not 0x1000000<=struct.unpack('<I',stage)[0]<0x7fff0000:return False
+    raw=g.read(ANIM_OWNER,4)
+    if len(raw)!=4:return False
+    owner,=struct.unpack('<I',raw)
+    if owner and (not 0x1000000<=owner<0x7fff0000 or g.read(owner+12,4)!=pack(0)):return False
+    return kit_configured(g)
+
+def kit_capacity(g):
+    """Limits for this load. A future allocation setting alone is insufficient."""
+    raw=g.read(ANIM_OWNER,4)
+    if len(raw)==4:
+        owner,=struct.unpack('<I',raw)
+        if (0x1000000<=owner<0x7fff0000 and g.read(owner+12,4)==pack(ROOMY_ANIM-64)
+                and kit_configured(g) and g.read(ANIM_OWNER,4)==raw):
+            return ROOMY_KITS
+    return NORMAL_KITS
+
+def kit_idle(g):
+    return (animation_idle(g) and g.read(MOVE_TABLE,16)==pack(MOVE_TAG,0,0,0)
+            and g.read(PART_TABLE,16)==pack(BODY_TAG,0,0,0))
+
+def replace_kit_routine(g,at,old,new):
+    return replace_idle_routine(g,at,old,new,kit_idle)
+
+def replace_idle_routine(g,at,old,new,idle):
+    """One verified routine, entirely on one code page. Repair a short copy."""
+    size=len(old)
+    if (not size or len(new)!=size or at//4096!=(at+size-1)//4096 or not code(g,at) or not idle(g)
+            or g.read(at,size)!=old):return False
+    before=w.DWORD()
+    if not protect(g.h,at,size,0x40,ct.byref(before)):return False
+    try:
+        if not idle(g) or g.read(at,size)!=old:return False
+        n=Z()
+        ok=writebytes(g.h,at,new,size,ct.byref(n))
+        found=g.read(at,size)
+        if ok and n.value==size and found==new:return True
+        if found!=old and found==new[:n.value]+old[n.value:] and idle(g):
+            writebytes(g.h,at,old,size,ct.byref(Z()))
+        return False
+    finally:
+        protect(g.h,at,size,before.value,ct.byref(w.DWORD()))
+        flush(g.h,at,size)
+
+def set_kit_layout(g,goal):
+    for _ in range(len(KIT_ROUTINES)+1):
+        if not kit_idle(g):return False
+        layout=kit_layout(g)
+        if not layout:return False
+        level,routines=layout
+        if level==goal:return True
+        grow=level<goal
+        at,small,large=routines[level if grow else level-1]
+        if not replace_kit_routine(g,at,small if grow else large,large if grow else small):return False
+    return False
+
 class MoreModels:
     def __init__(self):
         self.told=None
         self.wait=self.quiet=0.
         self.stuck=False
         self.anim_failed=False
+        self.kits_failed=False
+    def kits(self,g,enabled):
+        if self.kits_failed or not kit_idle(g):return
+        if enabled and animation_budget(g)!=ROOMY_ANIM:return
+        layout=kit_layout(g)
+        goal=len(KIT_ROUTINES) if enabled else 0
+        if not layout or layout[0]==goal:return
+        if set_kit_layout(g,goal):
+            moves,weapons=ROOMY_KITS if enabled else NORMAL_KITS
+            log(f'More models: staging {moves} motion sets and {weapons} weapon grades for next battle')
+        else:
+            self.kits_failed=True
+            restored=set_kit_layout(g,layout[0])
+            log('More models: failed to change kit lists, '+('prior layout restored' if restored else 'restart SM5 before next battle'))
     def animation(self,g,enabled):
         if self.anim_failed or not animation_idle(g):return
         have=animation_budget(g)
@@ -158,6 +293,8 @@ class MoreModels:
                 return self.say(f'More models: the game did not take the change. The body table stays at '
                                 f'{capacity(g)} entries. Nothing else is affected.')
         if n==goal:
-            self.animation(g,want==MORE)
+            if want==MORE:self.animation(g,True)
+            self.kits(g,want==MORE)
+            if want!=MORE:self.animation(g,False)
             self.say(f'More models: body table of {want} entries for the next stage'
                      +(' (more-models.on)' if want==MORE else ", the game's own size"))

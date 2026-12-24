@@ -2,7 +2,7 @@
 from combat import *
 import battle_cpu
 from base_capture import CaptureLimits
-from rest import LONGDAN_LIMIT,RELIEF_LIMIT
+from rest import LONGDAN_LIMIT
 from observer import Observer
 import player_options
 from independent import Installer
@@ -77,8 +77,8 @@ def resume_battle(field,prior):
         prior.get('scenario')!=field.scene.index or not 0<=frame-prior['frame']<=300
         or not 0<=time.time()-prior['time']<=8 or prior.get('confusion') or prior.get('retreat')):return
     field.recovery.restore({key:round(row['used']*10.,2) for key,row in prior['recovery'].items()})
-    field.recovery.relief={key:min(LONGDAN_LIMIT if row.get('longdan') else RELIEF_LIMIT,round(row['relief']*10.,2))
-                           for key,row in prior['recovery'].items() if row.get('relief')}
+    field.recovery.relief={key:min(LONGDAN_LIMIT,round(row['relief']*10.,2))
+                           for key,row in prior['recovery'].items() if row.get('longdan') and row.get('relief')}
     field.confusion.token=prior['token']
     field.adviser_clock.restore(prior.get('advisers',{}),prior['frame'])
     # A handoff reuses the token. Do not roll a paid attempt a second time.
@@ -106,7 +106,7 @@ def main():
     if '--resume-battle' in sys.argv:
         try:handoff=json.loads((HERE/'combat-handoff.json').read_text('utf8'))
         except (OSError,ValueError):pass
-    log('Recovery ready for '+str(g.pid)+' (80% HP cap (95% with 王佐 for named officers), slow after 80% cumulative healing, friendly bases x3)')
+    log('Recovery ready for '+str(g.pid)+' (80% HP cap, slow after 80% cumulative healing, friendly bases x3, 醫術 +30% or 再起 +25%)')
     log('Commander traits loaded for 326 officers, temporary Musou protection enabled')
     log('Crowd limits loaded, shared formation damage and skill cooldowns active')
     from personality import RULES,SIGNATURES
@@ -161,13 +161,15 @@ def main():
                 previous=(field.p,field.scene,prior_frame,field.recovery.used,field.confusion,
                           field.opening_checked,field.removed_spirit,field.skills,field.recovery.relief,
                           field.combat.stands,field.war,field.postures,field.supply,field.base_recovery,
-                          field.strategies,field.betrayal,field.adviser_clock)
+                          field.strategies,field.betrayal,field.adviser_clock,field.manual)
                 field=None
                 publish({'active':False,'pid':g.pid})
             if link is None:
                 if previous and (ptr(g,0x75d490)!=previous[0] or ptr(g,0x768110)<(previous[2] or 0)):
                     previous=None
-                time.sleep(.12 if deploy.enabled or models.enabled else .45)
+                # The stage can finish the animation pool just before it
+                # begins listing bodies. Only poll quickly during that gap.
+                time.sleep(.012 if models.kit_waiting else .12 if deploy.enabled or models.enabled else .45)
                 continue
             if not field:
                 field=Field(g,link)
@@ -181,7 +183,7 @@ def main():
                     handoff=None
                 if previous:
                     (p,scene,last,used,confusion,checked,removed,skills,relief,stands,war,postures,supply,
-                     base_recovery,strategies,betrayal,adviser_clock)=previous
+                     base_recovery,strategies,betrayal,adviser_clock,manual)=previous
                     now_frame=ptr(g,field.clock)
                     if p==field.p and scene is field.scene and last and now_frame>=last:
                         field.war=war
@@ -193,6 +195,11 @@ def main():
                         field.recovery.relief=relief
                         field.combat.stands=stands
                         field.skills=skills
+                        # A pause may detach the bridge. Retain the earned
+                        # use only for the same battle and verified player key.
+                        field.manual=manual
+                        manual.hero=field.player_combat
+                        manual.reset_contact()
                         field.confusion=confusion
                         field.strategies=strategies
                         field.adviser_clock=adviser_clock
@@ -297,8 +304,16 @@ def main():
                     last_report=now
             # Check every battle frame while charging. Avoid sleeping through
             # a late hit followed by a release, including on a duplicate sample.
-            if field.skills.shield or field.charge_guard.active:time.sleep(.008 if state else .005)
-            else:time.sleep(.033 if state else .065)
+            charging=field.skills.shield or field.charge_guard.active
+            if state:
+                # Poll for camera arrivals in the existing sleep budget. The
+                # normal combat cadence and all command timers stay unchanged.
+                deadline=time.monotonic()+(.008 if charging else .033)
+                if not charging:time.sleep(.015)
+                try:field.refresh_streamed_officers()
+                except (OSError,struct.error):pass
+                time.sleep(max(0.,deadline-time.monotonic()))
+            else:time.sleep(.005 if charging else .065)
     finally:
         routing.stop()
         if iswindow(g.win):capture_limits.close(g)

@@ -73,7 +73,106 @@ def limit(plan,role,preset,j=None):
     return plan._space[key]
 
 
+def split(plan,j):
+    """Preview a balanced split without changing troop totals or adding a leader."""
+    if j is None or len(plan.player)>=8:return
+    role,kind,n=plan.player[j]
+    if n<2:return
+    key=('split',j)
+    if key not in plan._space:
+        cap=SQUADS[kind][3]
+        # Only a template boundary changes the number of required slots.
+        seen=set()
+        plan._space[key]=None
+        for take in sorted(range(1,n),key=lambda v:(abs(n-2*v),v)):
+            sizes=((n-take+int(role!=-1)+cap-1)//cap,(take+cap-1)//cap)
+            if sizes in seen:continue
+            seen.add(sizes)
+            rows=plan.player.copy()
+            rows[j:j+1]=[[role,kind,n-take],[-1,kind,take]]
+            try:plan.changed(['player',0,rows])
+            except ValueError:continue
+            plan._space[key]=rows
+            break
+    return plan._space[key]
+
+
+def reserve_capacity(plan):
+    """Room for deployed groups + attached reserves before launching single player."""
+    from deployment import FORT_GROUPS, GATE_GROUPS, WALLS, SUPPORT_GROUPS, gate_count
+    sc=plan.scene
+    # Match independent.pending_groups. Native P2 and its reserve are skipped.
+    # The player placeholder group remains included in the deployment count.
+    terminals=sum(row[12]>=0 for row in plan.rows[:36])-2
+    forts=sum(FORT_GROUPS[sc.index]) if sc.index in FORT_GROUPS else 7*len(sc.forts)
+    siege=gate_count(sc)*sum(GATE_GROUPS.get(sc.index,(5,1,4)))
+    # 202 allocates patrols only after reserving space for the player's units.
+    patrols=SUPPORT_GROUPS if sc.index in FORT_GROUPS and sc.index!=202 else 0
+    return 300-terminals-forts-siege-patrols-len(WALLS.get(sc.index,()))
+
+
+def check_reserves(plan):
+    """Every new player escort needs a dormant slot for physical replacements."""
+    from deployment import check
+    count=sum(parent==0 for parent in plan.linked.values())
+    used=sum(m>=0 for r in plan.staged for m in r[12::2])-len(plan.wall)
+    check(used+count<=reserve_capacity(plan),'需保留親兵補充位置，請減少一個實體小隊')
+
+
+def packing_budget(plan, count, pending):
+    """Preserve physical replacement slots when a map needs extra same-type merges."""
+    budget=plan.native_limit()-count
+    if not plan.split_player or not plan.player:return budget
+    from squad_packing import savings
+    demand=sum(m>=0 for r in plan.field for m in r[12::2])+sum(map(len,pending.values()))
+    target=reserve_capacity(plan)-count-min(len(plan.player),len(plan.available_slots()))
+    if target>=min(demand,budget):return budget
+    floor=demand-savings(plan.rows,named=plan.scene.index==202)
+    return min(budget,max(target,floor))
+
+
 def install(plan, parts):
+    """Keep each editor squad with its leader, including its overflow soldiers."""
+    if not plan.split_player or len(plan.player)<2:
+        return _install(plan,parts)
+    from copy import copy,deepcopy
+    # Owners, native loading rows, and replacements are three different limits.
+    # Prefer one escort per row. On a crowded map combine the tail, retaining
+    # every officer as an actual group. Never partially install a failed attempt.
+    used=sum(m>=0 for r in plan.staged for m in r[12::2])+len(parts)
+    room=reserve_capacity(plan)-used
+    limit=min(len(plan.player),len(plan.available_slots()),room)
+    for n in range(limit,1,-1):
+        trial=copy(plan)
+        trial.staged=deepcopy(plan.staged)
+        trial.field=plan.field.copy()
+        trial.bindings=plan.bindings.copy()
+        trial.linked=plan.linked.copy()
+        bands=[[row] for row in plan.player[:n-1]]+[plan.player[n-1:]]
+        try:
+            for band in bands:_install(trial,groups(band),single=True)
+        except ValueError:
+            continue
+        plan.staged,plan.field=trial.staged,trial.field
+        plan.bindings,plan.linked=trial.bindings,trial.linked
+        return
+    # A full siege can have several empty suffixes but just one supply
+    # record. Keep one contiguous suffix by staging the other attachments
+    # through different hosts. Never move an existing formation or a wall.
+    from deployment import next_member
+    if (plan.scene.index==202 and not plan.linked and room==1 and
+            not any(plan.host(i,r,0) and next_member(r)+2*len(parts)<=30
+                    for i,r in enumerate(plan.staged))):
+        for i,r in enumerate(plan.field[:36]):
+            if not plan.host(i,r,0) or next_member(r)+2*len(parts)>30:continue
+            try:staged,bindings=plan.stage(plan.field,keep_host=i)
+            except ValueError:continue
+            plan.staged,plan.bindings=staged,bindings
+            break
+    _install(plan,parts)
+
+
+def _install(plan, parts, single=False):
     """Use the existing stage-load split. Runtime children never take an editor row."""
     from deployment import Row, SIZES, WALLS, check, next_member
     if not parts:return
@@ -85,7 +184,7 @@ def install(plan, parts):
     # Split over ordinary loaders before borrowing a playable one, subject
     # to real support slots and the space needed for the gate defenders.
     slots=plan.available_slots()
-    limit=min(len(slots),len(spots),1 if plan.scene.index==202 else len(parts))
+    limit=min(len(slots),len(spots),1 if single or plan.scene.index==202 else len(parts))
     gates=len(WALLS.get(plan.scene.index,()))
     hosts=[i for i,r in enumerate(plan.staged) if plan.host(i,r,0)]
     room={i:(30-next_member(plan.staged[i]))//2 for i in hosts}

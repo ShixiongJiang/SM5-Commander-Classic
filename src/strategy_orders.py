@@ -377,6 +377,18 @@ def hold_valid(c, job):
 
 
 def _command(c, i, row, gates):
+    cmd, leg = _forced_order(c, i, row, gates)
+    castle = getattr(c.b, 'fan_defense', None)
+    if castle and (not castle.accepts(c.b, cmd)
+                   or row.kind == '挑釁' and not castle.permits(c.b, i, '敵將', row.target)
+                   or row.kind in ('偽報','離間') and not castle.permits(c.b, i, '移動', row.point)):
+        # Keep the control active. If the caster returns inside or the
+        # flood resolves, the next check may resume the forced march.
+        return hold(i, *castle.post(c.b.units[i])), None
+    return cmd, leg
+
+
+def _forced_order(c, i, row, gates):
     b = c.b
     chase = row.kind == '挑釁'
     if chase or row.kind == '偽報':

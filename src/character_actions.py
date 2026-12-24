@@ -4,10 +4,11 @@ No extra skill casts or changes to the HP budget. The live skill clock
 owns events. Allied grants share a recipient cooldown per effect.
 """
 from collections import defaultdict
+from copy import copy
 from dataclasses import dataclass,replace
 from functools import lru_cache
 from balance import is_general,is_deputy,is_officer,soldier_count,ratings
-from specialties import close,hp,classes
+from specialties import close,hp,classes,contact,own_troops,same_command,named_subordinate
 from trait_variants import (NEW_CONDITIONS,NEW_TARGETS,NEW_TRIGGERS,NEW_OUTCOMES,
                             SQUAD_WINDOWS,TROOP_PULSES)
 
@@ -99,231 +100,127 @@ def register(spec):
 # These are the event templates. As with all dedicated passives, loadout()
 # excludes a tag once its effect is handled by personality.PASSIVES.
 register("""
-獨眼猛將 hurt enemy delay 2
-古之惡來 allyhurt weak stabilize 1 25
+獨眼猛將 outnumber enemy delay 2
+古之惡來 allyhurt weak stabilize 1 30
 狼顧 counter foes silence 19
 威震逍遙津 outnumber foes check 8
-魏武之略 cast deputy relax 3 20
-赤壁烽火 wave peers seize 1 30
+魏武之略 cast deputy relax 5 25
+赤壁烽火 wave peers seize 1 45
 連營之計 ambush self spread 1 40
-弓腰姬 range self reach 3 20
+弓腰姬 range self reach 3 24
 錦帆突襲 pincer self seize 1 30
-江東猛虎 clash foot clear 1
-威震華夏 musou allies weizhen 20 4
-萬人敵 danger foes delay 2
-仁德之主 relief broken rescue 5
-連環計 cast foes silence 18
+江東猛虎 rookie foot clear 1 18
+威震華夏 musou allies weizhen 20 6
+萬人敵 danger foes delay 4
+連環計 cast foes silence 21 15
 天下無雙 musou foes check 9
-虎癡 counter chief protect 33
+虎癡 counter chief protect 33 16
 神速奔襲 switch self spread 1 20
-長驅直入 breach own march 13 18
-巧變 switch self brace 20 15
+長驅直入 breach own march 14 21
+巧變 switch own train 12 16
 鐵壁 hold camp protect 35
-建安才略 together peers deny 1 24
-弓馬無雙 range own rapid 14 20
-白衣渡江 river self seize 1 25
-苦肉計 crisis peers advance 2
-不惜身命 crisis weak rally 1
-突圍救主 allyhurt weak shelter 35 18
-小霸王 rookie self clear 1
-江東之主 river leader drill 13 20
-錦馬超 musou horse advance 2
-百步穿楊 high self reach 2 25
+建安才略 together peers deny 1 28
+弓馬無雙 range own rapid 15 22
+苦肉計 hurt peers advance 2
+不惜身命 hurt weak rally 1 18
+突圍救主 allyhurt weak shelter 35 22
+小霸王 rookie self swift 15 30
+江東之主 invasion camp drill 16 20
+錦馬超 musou horse advance 4
+百步穿楊 high self reach 6 40
 奇兵破陣 raid self clear 1
-奮勇護軍 parry weak shelter 35 12
+奮勇護軍 parry weak shelter 35 15
 連環策 hit foes check 8
-西涼霸主 press horse cover 20
-河北雄主 together guard endure 22 18
-太平道 low peers rally_call 10 18
-洛神 counter striker silence 16
-春風和絃 recovery peers care 2 18
-機巧 hold self reach 1 20
-整軍 resolve line rally 1
-流星猛擊 hurt enemy silence 13
-鎮守險要 invasion camp shelter 35 20
+西涼霸主 press own spear 15 19
+河北雄主 together guard endure 24 20
+太平道 low peers rally_call 11 20
+洛神 counter striker silence 18 14
+春風和絃 recovery peers care 2 22
+機巧 hold own fling 13 20
+整軍 resolve line rally 1 18
+流星猛擊 hurt enemy silence 16 14
+鎮守險要 invasion camp shelter 35 24
 臨危築壘 hold camp care 2
-算無遺策 ambush self focus 1 35
-十勝之策 rookie leader seize 1 35
+算無遺策 ambush self focus 3 55
 陳倉死守 hold fort wall 6 18
-先登 breach self pursuit 30 18
-西陲屏障 hold deputy cover 30 18
+先登 breach self pursuit 34 21
+西陲屏障 hold deputy cover 32 20
 奇襲破營 raid self spread 1 30
-驍騎 rookie horse charge 14 24
-關前猛將 duel enemy delay 1
-承志 assist chief fervor 30 18
-花關索 outnumber self relax 2
-江東宿將 river own fletch 13 18
-河北驍將 press enemy check 7 18
-淮南驍將 hurt deputy protect 28 18
-老當益壯 late self care 4 25
-漢中宿衛 hold own rapid 14 20
-陷陣營 breach own push 16 20
-白馬義從 open own lance 12 18
-平亂 together own march 12 20
-沉毅 parry self cover 23
-謀定 pincer ally resolve_cast 32 20
-濡須堅陣 river self cover 24
-討逆 breach enemy silence 20 18
-江陵固守 hold camp cover 22
-王佐之才 relief line rescue 3
-十二奇策 raid self focus 1 30
-留府長史 rest guard supply 35 20
-奇才 switch ally pursuit 28 18
-江上奇兵 river self scorch 23 18
-追擊破敵 rout enemy expose 10 7
-機辯 wits enemy silence 13
-和衷 recovery weak care 2
-破陣解圍 relief line purge 1
-疑城 hold foes check 6
-鄴城死守 crisis camp clear 1
-明斷 counter peers protect 24
-千里駒 switch self swift 8 16
-捨身救主 allyhurt weak protect 35 18
-虎豹騎 press own lance 16 18
-黃鬚兒 greater self cover 20
-統軍 escort deputy care 2
-泰山雄兵 high own steel 12 20
-持久之策 sustain peers supply 35 20
-夷陵守將 invasion self firewall 35 24
-黑山飛燕 high own rush 14 18
-託孤重臣 allyhurt weak rally_call 9 16
+驍騎 rookie horse charge 13 20
+關前猛將 duel enemy delay 2
+承志 assist chief fervor 24 20
+花關索 outnumber self swift 6 15
+江東宿將 river own fletch 12 21
+河北驍將 press enemy check 8 20
+淮南驍將 hurt deputy protect 25 20
+老當益壯 late self care 4 28
+漢中宿衛 hold own rapid 12 22
+陷陣營 breach own push 16 23
+白馬義從 open own lance 14 20
+平亂 together own march 14 22
+沉毅 parry self cover 22 12
+謀定 pincer ally resolve_cast 34 22
+濡須堅陣 river self cover 23 12
+討逆 breach enemy silence 17 16
+江陵固守 hold camp cover 25 16
+王佐之才 relief line rescue 6
+十二奇策 raid self focus 2 30
+留府長史 rest guard supply 30 24
+奇才 switch ally pursuit 32 20
+江上奇兵 river self scorch 25 20
+追擊破敵 rout enemy expose 10 10
+機辯 wits enemy silence 15 14
+和衷 recovery weak care 3 16
+破陣解圍 relief weak purge 1
+疑城 hold foes check 7 16
+鄴城死守 holdfast camp clear 1 18
+明斷 counter peers protect 21 16
+千里駒 switch self swift 7 20
+捨身救主 allyhurt weak protect 35 22
+虎豹騎 press own lance 15 20
+黃鬚兒 greater self cover 24 16
+統軍 escort deputy care 3 17
+泰山雄兵 high own steel 12 18
+持久之策 sustain peers supply 38 24
+夷陵守將 invasion self firewall 32 25
+黑山飛燕 high own rush 13 20
+託孤重臣 allyhurt weak rally_call 8 19
 蜀中伏將 ambush own train 11 16
-地公 low foes silence 12
-虎子 hurt self shout 1 20
-奇謀 ambush ally focus 2 25
-廣陵守略 hold foes weaken 6 8
-白毦兵 escort deputy protect 30 20
-先鋒 rookie own rush 14 22
-決斷 greater enemy silence 13
-江東元老 river peers supply 32 24
-雪中奮擊 outnumber self fervor 38 22
-直諫 low peers duress 40 30
-北疆統御 outnumber own wheel 14 18
+地公 low foes silence 15 15
+虎子 hurt own steel 11 16
+奇謀 ambush ally focus 2 30
+廣陵守略 hold foes weaken 7 11
+白毦兵 escort deputy protect 28 22
+先鋒 rookie own rush 12 20
+決斷 greater enemy silence 18 16
+江東元老 river peers supply 36 22
+雪中奮擊 outnumber self fervor 34 25
+直諫 low peers duress 45 26
+北疆統御 outnumber own wheel 14 21
 陰平奇兵 raid line drill 14 16
 伏擊追襲 ambush self reach 3 25
-截擊 rout enemy delay 2
-調和 rest weak supply 30 20
-河北猛將 hurt self cover 20
-江夏屏障 hold own canopy 25 18
-奇謀制勝 wits self resolve_cast 30 20
-新城之守 hold enemy check 8 12
-鎮軍 open deputy cover 25 20
-毒謀 wits enemy weaken 7 16
-協力破敵 pincer enemy expose 8 12
-機變 breach self advance 2
-聯軍之策 together peers volley 14 25
-持重 hold own bash 12 22
-平南 open foot aid 5 20
-孤城不拔 holdfast self endure 22 19
-涼州騎將 open own wheel 14 18
-""")
-
-# Shared and composite personalities. Intrinsic vulnerabilities, immunity,
-# survival and troop-specific passives retain their dedicated implementations.
-register("""
-一騎 duel self clear 1
-驍將 together self swift 6 16
-怒髮 hurt self fervor 26 18
-猛者 parry enemy check 5
-豪傑 greater self rally_call 6 18
-護衛 parry weak cover 25
-泰然 resolve self deny 1 18
-威風 press foes silence 17 20
-英名 escort sub deny 1 25
-名聲 hold guard care 3 18
-求心 relief line rally_call 8 16
-扇動 raid trapped delay 1
-樂奏 rest peers relax 3 24
-督勵 together line drill 8 18
-火攻 breach self kindle 35 24
-沈著 resolve self cleanse 1 20
-遠矢 range self volley 14 20
-操舵 river peers stabilize 1 24
-運搬 recovery guard care 1 18
-水戰 river own canopy 22 20
-果敢 rookie self protect 26 20
-發明 hit line scorch 20 12
-再起 crisis self relax 3 25
-傾國 counter striker check 6
-築城 hold camp duress 40 30
-勇將 duel self fervor 20 18
-昂揚 musou self resolve_cast 26 24
-剛將 together self cover 25 18
-堅牢 hold camp rally 1
-使役 together support relax 3 18
-言毒 wits enemy check 7 18
-頑健 rest self supply 40 25
-堅守 hold self nerves 34 26
-掃討 rout self drill 12 20
-調練 sustain self drill 12 24
-督將 escort sub cover 21
-幻術 low enemy check 7 18
-醫術 allyhurt weak firstaid 18 2
-應援 allyhurt weak brace 23 16
-才媛 wits ally pursuit 25 20
-論客 counter striker delay 1
-法律 relief peers cleanse 1 22
-諫止 relief broken purge 1
-慰撫 low peers escortcare 6 25
-教化 low peers rally 1 25
-山戰 high own salvo 11 20
-消火 counter camp protect 25
-屯田 rest camp supply 35 20
-封殺 duel enemy silence 21 20
-賊徒 pincer enemy weaken 6 12
-功名 clash self pursuit 22 16
-徵稅 breach host supply 36 22
-富豪 hold camp escortcare 7 22
-工面 hold host relax 3 22
-能吏 hold camp deny 1 25
-森戰 open self brace 12 16
-詩想 rest peers deny 1 26
-文化 rest peers care 4 24
-人脈 together ally shelter 35 20
-明鏡 clash self screen 1 28
-策士 clash self deny 1 22
-智囊 assist chief resolve_cast 24 20
-慎重 open self warn 5 28
-寡欲 low self duress 40 24
-血路 outnumber weak endure 15 15
-柱石 hold guard cover 28 20
-地利 high self warn 4 20
-潛在 late self swift 7 20
-崩壁 breach focusfoe expose 11 14
-機略 pincer ally advance 2
-捕縛 rout enemy check 9 19
-""")
-
-# Each dedicated passive still has its original mechanic. Its companion
-# event is separately edge-triggered, including the drawbacks.
-register("""
-短慮 switch self hesitation 20 20
-膽力 breakaway self shout 1 25
-規律 invasion camp cleanse 1
-莽撞 resisted self leak 3 30
-石兵 stone self nerves 25 20
-不屈 crisis self shelter 35 22
-高慢 press self disarray 3 30
-酒亂 late self weariness 2 30
-惡名 loss self strain 30 30
-改修 holdfast camp escortcare 6 25
-小心 greater self hesitate 1 20
-動員 rejoin rescuer pursuit 25 22
-召募 deputyhurt wounded escortcare 8 25
-調達 spent deputy reserve 4 30
-節約 wear shield relax 2 25
-親越 outnumber foot seize 1 30
-匈奴 switch horse swift 5 20
-優柔 switch self disarm 1 24
-粉碎 breachout foot pursuit 14 25
-粗忽 rookie self leak 2 25
-動轉 low self hesitant 4 25
+截擊 rout own march 11 16
+調和 rest weak supply 33 22
+河北猛將 hurt self cover 24 15
+江夏屏障 hold own canopy 23 20
+奇謀制勝 wits self resolve_cast 35 22
+新城之守 hold enemy check 9 15
+鎮軍 open deputy cover 22 21
+毒謀 wits enemy weaken 8 14
+協力破敵 pincer enemy expose 10 14
+機變 breach own sling 14 19
+聯軍之策 together peers volley 15 24
+持重 hold own bash 12 19
+平南 open foot aid 5 24
+孤城不拔 holdfast self endure 24 21
+涼州騎將 open own wheel 12 20
 一身是膽 fall self nerves 30 12
 八陣圖 stone camp shout 1 20
 """)
 
-from historical import OFFICERS,EXTRA_TRAITS
-for _tag,_action in EXTRA_TRAITS.items():register(_tag+' '+_action)
+# The SAN14 traits are resolved in the snapshot, status and supply paths.
+# Only officer-specific triggers belong in this event registry.
+from historical import OFFICERS
 for _row in OFFICERS.values():
     if _row['tier'] and _row['action']!='order':
         register(_row['signature']+' '+_row['action'])
@@ -353,10 +250,10 @@ TROOP_BONUSES=frozenset(TROOP_PULSES)|{'drill','volley','charge','weizhen','wall
 OFFICER_BONUSES=frozenset(('endure','brace','swift','rally_call','pursuit','resolve_cast',
                            'focus','cover','shelter','protect','nerves','fervor'))
 
-def bonus_key(dest,effect,src,tag):
+def bonus_key(dest,effect,src,tag,*,attached=False):
     # Own traits have independent timers. The same trait on the same
     # recipient can never stack with itself, even through another squad.
-    if ((effect in TROOP_BONUSES and src[:2]==dest[:2] and (not src[2] or src==dest[:4])) or
+    if ((effect in TROOP_BONUSES and (attached or src[:2]==dest[:2] and (not src[2] or src==dest[:4]))) or
             (effect in OFFICER_BONUSES and src==dest[:4])):
         return dest,effect,tag
     if effect in TROOP_BONUSES or effect in OFFICER_BONUSES:
@@ -371,6 +268,43 @@ def types_for(cmd,u):
     if cmd.models is not None:roles.update(cmd.models[u.kind][1:u.full])
     elif is_general(u) or is_deputy(u):roles.add(350)
     return {t for role in roles for t in classes(role,u.kind)}
+
+def reaction_view(t,cmd,targets,retreat):
+    """A private contact view. Do not put P1 in the NPC skill or damage queues."""
+    human=getattr(cmd,'player_officer',None)
+    if (human is None or not getattr(human,'human',False) or human.slot in t.groups
+            or getattr(t,'passive_groups',{}).get(human.slot) is not human
+            or not human.count or not is_general(human) or hp(human)<=0):
+        return t,targets,None
+    view=copy(t)
+    view.groups={**t.groups,human.slot:human}
+    view.generals=[*t.generals,human]
+    view.members=defaultdict(list,t.members)
+    view.members[human.team,human.owner]=[human]
+    links=targets.copy()
+    for q in view.generals:
+        if q is not human and q.target!=human.slot:continue
+        if q.slot in links:continue
+        d=view.groups.get(q.target)
+        if q is human and getattr(cmd,'player_reaction_target',d) is not d:continue
+        if (q.owner in retreat or q.owner in t.inactive or q.owner in cmd.concealed
+            or q.owner in getattr(cmd,'no_attack',()) or not contact(q,d)
+            or d.owner in cmd.concealed or (is_officer(d) and hp(d)<=0)):continue
+        line=getattr(cmd,'line',{}).get(q.slot)
+        if line is not None and not line[2]:continue
+        links[q.slot]=d
+    return view,links,human
+
+def incoming_contact(t,cmd,human):
+    """A verified attacker can trigger defensive reactions without a P1 strike."""
+    foe=getattr(cmd,'player_reaction_target',None)
+    if (not human or not foe or t.groups.get(foe.slot) is not foe
+            or foe.target!=human.slot or not contact(foe,human)
+            or foe.owner in t.inactive or foe.owner in cmd.concealed
+            or foe.owner in getattr(cmd,'no_attack',()) or is_officer(foe) and hp(foe)<=0):
+        return None
+    line=getattr(cmd,'line',{}).get(foe.slot)
+    return foe if not line or line[2] or line[3] else None
 
 DRAWBACKS={'hesitation','leak','disarray','weariness','strain','hesitate','disarm','hesitant'}
 REST_EFFECTS={'care','relax','supply','aid','escortcare','reserve'}
@@ -461,15 +395,17 @@ class Reactions:
                                   key=lambda v:((q.x-v.x)**2+(q.z-v.z)**2,v.slot))[:1]
                 if who=='best':return sorted(peers,key=lambda v:(-ratings(v.role)[2],v.slot))[:1]
                 return [v for v in t.groups.values() if v.slot!=q.slot and v.team==q.team
-                        and v.owner==q.owner and v.count and close(q,v) and is_officer(v)]
+                        and same_command(q,v) and v.count and close(q,v) and is_officer(v)]
             site=t.station.get(q.slot)
             foe=who in ('hunters','enemyline')
+            eligible=t.opposed if foe else t.same_army
             out=[]
             for v in t.groups.values():
-                if not v.count or v.owner in excluded or (v.team!=q.team)!=foe or not close(q,v):continue
+                if not v.count or v.owner in excluded or not eligible(q,v) or not close(q,v):continue
                 if not (is_officer(v) or soldier_count(v)):continue
-                if who=='own' and v.owner!=q.owner:continue
-                if who=='wings' and v.owner==q.owner:continue
+                attached=v.owner in getattr(q,'company',())
+                if who=='own' and v.owner!=q.owner and not attached:continue
+                if who=='wings' and (v.owner==q.owner or attached):continue
                 if who in ('front','enemyline') and v.slot not in t.battle.engaged:continue
                 if who=='hunters' and not (v.slot in t.battle.engaged and v.target==q.slot):continue
                 if who in ('fort','base') and (site is None or t.station.get(v.slot)!=site):continue
@@ -477,11 +413,11 @@ class Reactions:
                 out.append(v)
             return out
         if who=='allies':
-            return [v for v in t.groups.values() if v.slot!=q.slot and v.team==q.team
+            return [v for v in t.groups.values() if v.slot!=q.slot and t.same_army(q,v)
                     and v.owner not in excluded and v.count and close(q,v)
                     and (is_officer(v) or soldier_count(v))]
         if who=='trapped':
-            return [v for v in t.generals if not v.sub and v.team!=q.team
+            return [v for v in t.generals if not v.sub and t.opposed(q,v)
                     and (e:=cmd.confusion.get(v.owner)) and v.owner in self.fresh
                     and e.source==q.role and e.source_owner==q.owner
                     and e.kind==('埋伏' if a.trigger=='ambush' else '奇襲')]
@@ -489,15 +425,15 @@ class Reactions:
         if who=='enemy':
             return [d] if d and is_general(d) and d.owner not in excluded else []
         if who=='foes':
-            return [v for v in t.generals if v.team!=q.team and v.slot in targets
+            return [v for v in t.generals if t.opposed(q,v) and v.slot in targets
                     and v.owner not in excluded and close(q,v)]
         if who in ('deputy','guard','host','wounded'):
-            chosen=[v for v in t.groups.values() if v.team==q.team and v.owner not in excluded
-                    and (who=='guard' or v.owner==q.owner) and close(q,v)
+            chosen=[v for v in t.groups.values() if t.same_army(q,v) and v.owner not in excluded
+                    and (who=='guard' or v.owner==q.owner or v.owner in getattr(q,'company',())) and close(q,v)
                     and (is_deputy(v) or (who=='host' and is_general(v)))]
             return sorted(chosen,key=lambda v:(hp(v),v.slot))[:1] if who=='wounded' else chosen
         saving=a.effect in ('rescue','purge')
-        local=[v for v in t.generals if v.team==q.team and v.count and close(q,v)
+        local=[v for v in t.generals if t.same_army(q,v) and v.count and close(q,v)
                and v.owner not in t.withdrawing
                and (v.owner in cmd.confusion and not v.sub if saving else v.owner not in excluded)]
         if a.effect=='purge':local=[v for v in local if cmd.confusion[v.owner].kind=='石兵']
@@ -506,7 +442,7 @@ class Reactions:
             return [v for v in local if site is not None and t.station.get(v.slot)==site]
         if who=='line':return [v for v in local if not v.sub]
         if who=='chief':return [v for v in local if v.owner==q.owner and not v.sub]
-        if who=='sub':return [v for v in local if v.owner==q.owner and v.sub]
+        if who=='sub':return [v for v in local if same_command(q,v) and (v.sub or named_subordinate(q,v))]
         if who in ('horse','foot','shield','bow'):
             owners={v.owner for v in t.groups.values() if v.team==q.team and close(q,v)
                     and who in types_for(cmd,v)}
@@ -537,7 +473,7 @@ class Reactions:
         for item in ordered:
             dest,effect=item[:2]
             a,src,name=pending[item]
-            key=bonus_key(dest,effect,src,name)
+            key=item if len(item)>2 else bonus_key(dest,effect,src,name)
             # Accept a stronger replacement only during the existing window.
             if effect in SUPPRESSION and self.get_window(frame,(dest,'cleanse')):continue
             old=self._window(frame,key)
@@ -568,8 +504,11 @@ class Reactions:
 
     def rest_windows(self,frame,t,targets):
         # Incoming attacks also interrupt rest. Keep only live identities.
-        self.engaged={identity(v) for j,d in targets.items() for v in (t.groups[j],d)}
-        self.engaged.update(identity(t.groups[j]) for j in t.battle.engaged if is_officer(t.groups[j]))
+        # Passive contact also includes the human, who has no NPC rest timer.
+        self.engaged={identity(v) for j,d in targets.items() if j in t.groups
+                      for v in (t.groups[j],d) if v.slot in t.groups}
+        self.engaged.update(identity(q) for j in t.battle.engaged
+                            if (q:=t.groups.get(j)) is not None and is_officer(q))
         if not self.waiting:return
         live={identity(q) for q in t.groups.values() if is_general(q) or is_deputy(q)}
         for k,(deadline,duration) in list(self.waiting.items()):
@@ -630,6 +569,8 @@ class Reactions:
         dt=frame-self.last if self.last is not None and not gap else 0
         self.last=frame
         self.withdrawing=t.withdrawing
+        t,targets,human=reaction_view(t,cmd,targets,retreat)
+        incoming=incoming_contact(t,cmd,human)
         self.rest_windows(frame,t,targets)
         if gap:
             self.previous.clear()
@@ -641,12 +582,24 @@ class Reactions:
             self.typed={k:{e:end for e,end in v.items() if end>frame}
                         for k,v in self.typed.items() if max(v.values())>frame}
         excluded=t.inactive.union(retreat,cmd.concealed,cmd.confusion)
-        living=[q for q in t.generals if q.count and q.slot in skills.report and q.owner not in excluded]
+        living=[q for q in t.generals if q.count and (q is human or q.slot in skills.report) and q.owner not in excluded]
         flags=defaultdict(set)
         strikers=defaultdict(list)
         snapshots={}
         for q in living:
             k=identity(q)
+            if q is human:
+                # Only the native player controller can confirm these events.
+                # The presence of a target does not indicate a skill cast.
+                d=targets.get(q.slot)
+                ev=flags[q.slot]
+                ev.update(getattr(cmd,'player_reaction_events',()))
+                receiver=d or incoming
+                if receiver and 'cast' in ev:
+                    flags[receiver.slot].add('counter')
+                    strikers[receiver.slot].append(q)
+                if d and d.owner not in excluded:flags[d.slot].add('pursued')
+                continue
             row=skills.report[q.slot]
             phase=row['phase']
             special=(row.get('fires',0)+row.get('remote_fires',0) if row['skill']=='火計' else row['uses'][1])
@@ -696,7 +649,9 @@ class Reactions:
             enemy_site=t.station.get(d.slot) if d else None
             ring=q.slot in t.battle.ring
             friends=bool(t.friends[q.slot])
-            invaded=bool(d and site is not None and t.sites.get(d.slot)==site)
+            attacker=incoming if q is human and not d else None
+            contact_foe=d or attacker
+            invaded=bool(contact_foe and site is not None and t.sites.get(contact_foe.slot)==site)
             contexts[key]=(hp(q),friends,ring,enemy_site,invaded)
             prev_hp,had_friends,was_ring,fort,inside=self.troop_context.get(key,(hp(q),friends,False,None,False))
             if hp(q)<400<=prev_hp:events.add('fall')
@@ -704,6 +659,7 @@ class Reactions:
             if was_ring and not ring:events.add('breakaway')
             if invaded and not inside:events.add('invasion')
             if invaded and ring:events.add('holdfast')
+            if attacker and ring:events.add('danger')
             if d and d.owner==before and fort is not None and t.sites.get(d.slot)!=fort:
                 events.add('breachout')
             if q.owner in self.confused:events.add('resolve')
@@ -739,24 +695,35 @@ class Reactions:
                     # engaged detachments, including ordinary mounted squads.
                     from skills import squad_targets
                     arms=set()
-                    for v,enemy in squad_targets(t.groups,cmd,retreat).get((q.team,q.owner),()):
-                        if enemy.owner not in cmd.concealed and close(q,v):
-                            arms.update(types_for(cmd,v))
+                    contacts=squad_targets(t.groups,cmd,retreat)
+                    for owner in (q.owner,*getattr(q,'company',())):
+                        for v,enemy in contacts.get((q.team,owner),()):
+                            if enemy.owner not in cmd.concealed and close(q,v):
+                                arms.update(types_for(cmd,v))
                     if {'horse','foot'}<=arms:events.add(trigger)
-                if trigger=='deputyhurt' and any(is_deputy(v) and v.team==q.team and v.owner==q.owner
+                if trigger=='deputyhurt' and any(is_deputy(v) and same_command(q,v)
                     and close(q,v) and hp(v)<=500 for v in t.groups.values()):events.add(trigger)
                 if trigger in CONDITION and d and t.condition(CONDITION[trigger],q,d):events.add(trigger)
+                if (attacker and trigger in ('hurt','hold','low','together')
+                        and t.condition(CONDITION[trigger],q,attacker)):events.add(trigger)
                 if trigger=='allyhurt' and any(hp(v)<=250 for v in t.friends[q.slot]):events.add(trigger)
-                if trigger=='relief' and any(v.team==q.team and v.owner in cmd.confusion and close(q,v)
+                if trigger=='relief' and any(t.same_army(q,v) and v.owner in cmd.confusion and close(q,v)
                                             and (a.effect!='purge' or cmd.confusion[v.owner].kind=='石兵')
                                             for v in t.generals):events.add(trigger)
                 if trigger not in events or frame<self.ready.get((key,tag),0):continue
                 if trigger in old and (trigger not in STANDING or a.effect in DRAWBACKS):continue
                 from trait_range import pulse
-                recipients=pulse(q,self.recipients(a,q,d,t,cmd,targets,strikers,excluded),a.effect in SQUAD_WINDOWS)
+                recipients=self.recipients(a,q,d,t,cmd,targets,strikers,excluded)
+                if q is human and a.target=='own' and a.effect in TROOP_PULSES:
+                    # P1 has no soldiers inside the player record. All of its
+                    # verified follower records count as one formation.
+                    recipients=[v for v in recipients if soldier_count(v) and own_troops(q,v)]
+                else:
+                    recipients=pulse(q,recipients,a.effect in SQUAD_WINDOWS,player=getattr(t,'company_leader',None))
                 if not recipients:continue
                 for v in recipients:
-                    dest=bonus_key(recipient_key(v,a.effect),a.effect,key,tag)
+                    dest=bonus_key(recipient_key(v,a.effect),a.effect,key,tag,
+                                   attached=q is human and v.owner!=q.owner and own_troops(q,v))
                     if dest not in pending or pending[dest][0].amount<a.amount:pending[dest]=a,key,tag
             current[key]=(d.owner if d else None,events)
         self.activate(frame,pending)

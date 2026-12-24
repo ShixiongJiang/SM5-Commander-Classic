@@ -1,5 +1,6 @@
 """SM5 Commander for the Chinese PC release. Start this file with pythonw."""
 from command_ai import *
+from command_points import order_cost
 from map_markers import Minimap,PauseMarkers,officers,projection,pause_open
 from balance import ratings
 import tkinter as tk
@@ -122,9 +123,10 @@ class Menu:
         if not linked:return units
         # A large squad has one friendly command entry. Surviving soldiers
         # may still be ordered if the original command has left the battle.
+        # The player's escorts are never eligible, even before marker 0 arrives.
         hidden=getattr(getattr(self,'ai',None),'hidden',{})
         return {i:label for i,label in units.items() if i not in linked or
-                (linked[i] not in b.units and linked[i] not in hidden)}
+                (linked[i]!=0 and linked[i] not in b.units and linked[i] not in hidden)}
     @property
     def opponents(self):return factions.hostile_army(self.game,self.side)
     @property
@@ -874,9 +876,22 @@ class Menu:
     def scheme_preview(self,source,target):
         if self.kind in schemes.PREPARATIONS:
             return f'智 {ratings(source)[2]}　準備30秒，移動或交戰中斷且不退點'
+        from adviser_tactics import adjusted,controller_zhi
+        from adviser_relief import personal_tactic,personal_immunity
         a,b=ratings(source)[2],ratings(target)[2]
+        if personal_immunity(LABELS.get(target,()),self.kind):
+            return f'智{a}對{b}　對方免疫{self.kind}'
         chance,seconds=schemes.odds(a,b)
-        return f'智 {a} 對 {b}　成功 {chance:g}%　持續 {seconds:g}秒'
+        # Use the selected target's actual army (F7 and F9 can be rivals).
+        # Local immunity, aura and duration effects settle on contact.
+        ours=controller_zhi(self.ai,self.side)
+        theirs=controller_zhi(self.ai,self.ai.side(self.target))
+        tags=LABELS.get(source,())
+        chance=personal_tactic(tags,self.kind,chance)
+        estimate=adjusted(chance,ours,theirs,guaranteed='伏龍' in tags)
+        change=round(estimate-chance,2)
+        staff=f'  軍師{change:+g}點' if change else ''
+        return f'智{a}對{b}  成功約{round(estimate,2):g}%  {seconds:g}秒{staff}'
     def debuff(self,i):
         entry=self.ai.stagger[i]
         kind=entry[2] if len(entry)>2 else ''
@@ -1031,6 +1046,13 @@ class Menu:
         # A slot can be reused by another officer, or change allegiance.
         pair=getattr(self.ai,'advisers',{}).get(side,(None,None))
         roster=self.game.scene.roster
+        # An unspawned adviser is still assigned. After a confirmed defeat
+        # the bridge may expose his original role on an empty roster slot.
+        state=getattr(self.ai,'status',{}) or {}
+        report=(state.get('advisers') or {}).get(str(side),{})
+        if (self.game.frame and report.get('defeated') and report.get('owner')==pair[1]
+                and pair[1] in roster and report.get('role')==roster[pair[1]][12]):
+            pair=pair[0],None
         return tuple(i if i in army(side) and i in roster and roster[i][1]==side
                      and self.game.roles.get(i)==roster[i][12] else None for i in pair)
     def enemy_roles(self):
@@ -1116,9 +1138,9 @@ class Menu:
         left=(post.get('surge_end',0)-ai.frame+FPS-1)//FPS
         charge=('突擊就緒' if ready else f'突{left}秒' if active else
                 '突擊行軍' if i in ai.assaults else f'備{max(0,required-prep)}秒' if preparing else '突擊準備')
-        charge_hint=('突擊已就緒，請選擇敵方據點' if ready else f'突擊剩餘 {left} 秒' if active else
+        charge_hint=('已就緒，選敵方據點，出發耗 0.5 軍令' if ready else f'突擊剩餘 {left} 秒' if active else
                      f'突擊準備 {prep}/{required} 秒' if preparing else
-                     ai.prepare_block(i) or '點選即開始準備，出發再耗 1 軍令') if i is not None else '請先選擇部隊'
+                     ai.prepare_block(i) or '準備耗 1 軍令，出發再耗 0.5') if i is not None else '請先選擇部隊'
         entries=(('移動','移動路標'),('待機','原地待機'),
                  ('敵將','進攻我軍' if self.side else '進攻敵將'),('攻城','攻佔據點'),
                  ('守點','防守地點'),('守城','防守據點'),
@@ -1136,8 +1158,12 @@ class Menu:
             elif kind=='隱藏':allowed=allowed and ai.can_ambush(i) and i not in ai.revealed
             elif kind=='撤退':allowed=allowed and available
             fn=self.assault_button if kind=='突擊' else lambda z=kind:self.choose(z)
+            hint=charge_hint if kind=='突擊' else ''
+            if kind=='護衛':hint='距友軍2.65格內引敵，挑釁與長驅優先'
+            if kind=='敵將' and '長驅' in LABELS.get(role,()):
+                hint='長驅鎖定5格內可達敵隊，目標撤退時解除'
             self.action_row(403+55*(k%2),69+22*(k//2),52,20,title,fn,selected,allowed,
-                            tip=story or (charge_hint if kind=='突擊' else ''))
+                            tip=story or hint)
         for k,key in enumerate(('總攻','大撤退')):
             hint='進攻敵軍或據點' if k==0 else '撤往未交戰的本方據點'
             self.action_row(403+55*k,182,52,23,key,lambda z=key:self.choose(z),
@@ -1181,7 +1207,8 @@ class Menu:
         self.disabled_buttons=[]
         watch=bool(self.ai and self.sync_view())
         funds=getattr(self.ai,'points',None)
-        affordable=not funds or (funds.can(self.side) if watch else self.ai.order_allowed(self.side,None if self.kind=='解除隱藏' else self.sel))
+        fee=order_cost(getattr(self,'kind',None))
+        affordable=not funds or (funds.can(self.side,cost=fee) if watch else self.ai.order_allowed(self.side,None if self.kind=='解除隱藏' else self.sel,fee))
         if getattr(self,'editor',None):
             self._compact=None
             self.editor.draw()
@@ -1241,12 +1268,22 @@ class Menu:
             self.btn(207,5,64,27,'重連',lambda:setattr(self,'search',0),size=12)
             return
         self.box(0,0,521,423,DARK,ARMY_COLOURS[self.side] if self.side else GOLD)
+        party=troop_readout.player_owners(self)
+        if self.help=='親兵':
+            if party:
+                self.text(14,21,'主角親兵',17,GOLD,True)
+                self.text(100,21,'自動隨行作戰',13,TEAL,True)
+                self.btn(396,7,82,28,'返回軍令',lambda:setattr(self,'help',False),size=13)
+                self.btn(481,7,29,28,'×',self.toggle)
+                troop_readout.paint_player(self,party)
+                return
+            self.help=False
         if self.view=='地圖' and not self.help:
             self.radar=panel_radar.prepare(self)
         mass=self.kind in self.mass_orders
         scheme=self.kind in schemes.ORDER_KINDS
         story='' if watch else self.story_lock()
-        orders_ready=funds.can(self.side) if story and funds else affordable
+        orders_ready=funds.can(self.side,cost=fee) if story and funds else affordable
         if scheme:
             cost=schemes.COSTS[self.kind]
             affordable=self.ai.strategy_points.available(self.side)>=cost*UNIT
@@ -1288,7 +1325,12 @@ class Menu:
         elif parent is not None:summary='隨軍隊 · '+shortname(parent)+'麾下'
         elif self.side==2 and not any(i in self.game.units or i in self.ai.hidden for i in troops):summary='黃軍暫無在場部隊'
         elif self.side==2 and self.sel is None and not self.opponents:summary='黃軍尚未參戰'
-        elif self.sel is None:summary='請選擇部隊'
+        elif self.sel is None:
+            manual=troop_readout.field_sample(self).get('player_manual') if self.side==0 else None
+            summary='請選擇部隊'
+            if manual:
+                status='施放中' if manual['until']>self.game.frame else '可用' if manual['ready'] else f"{int(manual['progress'])}%"
+                summary=f"主角 {manual['skill']} {status} · F5"
         elif selected_role is None:summary='等待部隊資料'
         elif 345<=selected_role<=349:summary='獨立副將'
         elif selected_role not in DATA:summary='獨立小隊 · 無武將'
@@ -1307,7 +1349,7 @@ class Menu:
                 'F6 青軍、F7 赤軍、F9 黃軍。雙人時 F7 可指揮赤軍，黃軍僅供觀戰。' if self.three_armies else
                 '人機時電腦也會施計，F7 只可觀戰。用 F6 切換雙人後，F7 可指揮赤軍。',
                 '點友軍看戰況，再點同一部隊或空白處取消。下令請點左側武將、軍令、目標及「下令」。',
-                '起始 2 道軍令，上限 4。一般命令耗 1，突擊準備、出發各耗 1。',
+                '起始 2 道軍令，上限 4。一般耗 1，突擊準備耗 1，出發耗 0.5。',
                 f'總攻或大撤退耗 {MASS_COST} 道軍令，半徑 {self.ai.mass_radius():g} 格。總攻選敵軍或敵據點，撤退只限未交戰的本方據點。',
                 f'軍令每秒 {military.BASE_INCOME/UNIT:g}＋{military.LEADERSHIP_BONUS/UNIT:g}×（主將統÷100）³＋據點總和。上限 0.10，官渡袁紹減四成。',
                 f'每座據點每秒貢獻　射擊台 {military.TOWER/UNIT:g}　小 {military.SMALL/UNIT:g}　中 {military.MEDIUM/UNIT:g}　大 {military.LARGE/UNIT:g}。',
@@ -1315,13 +1357,13 @@ class Menu:
                 '其他在場武將智超過 80 均可助策，超出部分按平方計算。受控或撤退者暫不貢獻。',
                 f'{SCHEME_PRICES} 策略點，不耗軍令。選 {schemes.RANGE:g} 格內可見敵將，雙方智決定成敗與時長。',
                 '挑釁使敵將追擊施計者，離間使其反攻友軍，偽報須再點地圖指定去處。',
-                '火計準備限據點或森林，落石準備限高地或崖頂。各耗 2 策略點，威力與時長看智和個性。',
+                f"火計準備限據點或森林，落石準備限高地或崖頂。各耗 {schemes.COSTS['火計準備']} 策略點，威力與時長看智和個性。",
                 '原地準備 30 秒，移動、接戰或遭射擊台攻擊即中斷且不退點。就緒後可離開，敵入即發。',
-                f'落石最長 {ROCK_LIMIT} 秒。準備計策止步最長 {ROOT_LIMIT} 秒，特殊技 {AUTO_ROOT_CHANCE:.0%}、最長 {AUTO_ROOT_LIMIT} 秒。受控或混亂時無法受令。',
+                f'落石最長 {ROCK_LIMIT} 秒。準備落石止步最長 {ROOT_LIMIT} 秒，特殊技 {AUTO_ROOT_CHANCE:.0%}、最長 {AUTO_ROOT_LIMIT} 秒。受控時不受令。',
                 '暫停不回復。劇情命令免費，執行時不受令。傳達前失效退還軍令，識破仍耗策略點。',
                 f'撤退準備 2～10 秒只守不攻。移速 +{speed_rules.RETREAT_RATE-1:.0%}，脫兔 +{speed_rules.HARE-1:.0%}。統越高，準備越快、減防越少。',
                 '主將體力 >60%，脫戰後在己方據點點「突擊準備」。部分武將可在野外準備。',
-                f'突擊出發即鬥志 +1、移速 +{speed_rules.RATE-1:.0%}。飛將 +{speed_rules.FLYING-1:.0%}，長驅滿 {speed_rules.LONG_DELAY} 秒後 +{speed_rules.LONG-1:.0%}。',
+                f'突擊出發即鬥志 +1、移速 +{speed_rules.RATE-1:.0%}。飛將 +{speed_rules.FLYING-1:.0%}。長驅點名鎖定5格內敵隊。',
                 '青、赤、黃三軍分色標示。金箭頭下坡，虛線據點視野。F8 切換跑速與跳躍。' if self.three_armies else
                 '青我紅敵，金點主角。金箭頭下坡，虛線據點視野。F8 切換跑速與跳躍。',
             ] if first else [
@@ -1333,7 +1375,7 @@ class Menu:
                 '下坡進入未交戰敵據點，落地即判奇襲。守軍弓兵先射，本隊仍有 8 秒落地。',
                 '近戰限 1 格，高差最多 1.4 格。不可隔牆或隔著未破城門出擊。',
                 '埋伏看智、奇襲看勇。據點奇襲由駐將中勇或智最高者識破。',
-                '伏龍必識破、視野內可揭伏。眼力視距三倍。王佐使全軍武將可回至95%。',
+                '伏龍免疫異常，眼力視距×1.5。王佐駐點18秒派兵，仁德之主最近據點12秒。',
                 '混亂停步、停攻、降攻防。遇伏、奇襲或混亂即結束突擊。智定時長，勇定降幅。',
                 '埋伏最高100秒、60%，奇襲90秒、40%。合攻同一目標逾3將、6近兵各自遞減。',
                 '統100 時士兵體力 +70.3%、攻擊 +60%、近戰出手頻率 +10%。',
@@ -1342,7 +1384,7 @@ class Menu:
                 '智100 時士兵減傷 38.5%，盾兵 40.5%。弓、投石傷害 +35%、頻率 +40%。',
                 '魅滿分時其他友將、副將攻擊 +20%，士兵減傷 3%。魅只取最高。',
                 '統智越高，近兵掩護越強。據點兵分取駐將最高統、智。兵多無額外加攻。',
-                '遠射不限。點「個性」查看戰法。蓄力金圈、無雙橙圈、特殊技藍圈、火計紅圈。'
+                '主角無雙加快蓄積。接戰累積額外特殊技，存滿一次按 F5 施放，不消耗傳書。'
             ]
             for i,line in enumerate(lines):
                 self.text(13,51+i*19,line,12,GOLD if i in (0,2,3,8) else TEXT,i==0)
@@ -1352,7 +1394,14 @@ class Menu:
         columns=troop_readout.columns(troops,children)
         pages=len(columns)
         page=min(pages-1,getattr(self,'ally_page',0))
-        if pages>1:
+        if party:
+            # Open a read-only roster without selecting a command recipient.
+            self.btn(11,40,43 if pages>1 else 115,24,'親兵',lambda:setattr(self,'help','親兵'),size=13)
+            if pages>1:
+                self.btn(57,40,19,24,'‹',lambda:setattr(self,'ally_page',(page-1)%pages))
+                self.text(91,52,f'{page+1}/{pages}',11,SOFT,True,'center')
+                self.btn(106,40,20,24,'›',lambda:setattr(self,'ally_page',(page+1)%pages))
+        elif pages>1:
             self.btn(11,40,28,24,'‹',lambda:setattr(self,'ally_page',(page-1)%pages))
             self.text(68,52,f'{army_name}{page+1}/{pages}',12,ARMY_COLOURS[self.side] if self.three_armies else SOFT,True,'center')
             self.btn(98,40,28,24,'›',lambda:setattr(self,'ally_page',(page+1)%pages))
@@ -1366,7 +1415,7 @@ class Menu:
         if funds:
             self.text(456,45,funds.label(self.side),13,GOLD if orders_ready else RED,True,'center')
             rate=funds.rates[self.side]/UNIT
-            wait=funds.wait(self.side)
+            wait=funds.wait(self.side,fee)
             if mass:
                 missing=max(0,MASS_COST*UNIT-funds.available(self.side))
                 wait=(missing+funds.rates[self.side]-1)//funds.rates[self.side]
@@ -1488,16 +1537,17 @@ class Menu:
             selected=self.game.roles.get(self.sel)
             lead=ratings(selected)[0] if selected in DATA else 60
             live=self.ai.status.get('retreat_defense_loss',{}).get(str(self.sel))
-            protected=live==0 if live is not None else '殿軍' in LABELS.get(selected,())
-            loss=live if live is not None else 100*retreat_loss(lead)
-            note='殿軍　免撤退減防' if protected else f'統 {lead}　防禦 −{loss:.2f}%'
+            tags=LABELS.get(selected,())
+            defense=(1.-retreat_loss(lead))*(1.3 if '殿軍' in tags else .85 if '惰弱' in tags else 1.)
+            loss=live if live is not None else (1-defense)*100
+            note=f'統 {lead}　防禦 {-loss:+.2f}%'
             speed=speed_note(selected,retreat=True,live=live_rate if self.sel in movement.get('owners',()) else None)
             moving=self.sel in movement.get('owners',())
             phase='撤退中' if moving else f'準備 {speed_rules.preparation_frames(selected)/FPS:.2f}秒'
             detail=f'{phase}　{speed}　{note}'
         if self.sel is None and not detail and getattr(self.ai,'strategy_points',None):
             pool=self.ai.strategy_points
-            detail=SCHEME_PRICES+'　火計2、落石2'
+            detail=SCHEME_PRICES+'　'+'、'.join(f'{k[:2]}{schemes.COSTS[k]}' for k in schemes.PREPARATIONS)
             for key in schemes.KINDS:
                 price=schemes.COSTS[key]
                 if wait:=pool.wait(self.side,price):
@@ -1538,7 +1588,7 @@ class Menu:
         if self.kind=='撤退':
             enabled=(enabled and available and self.target in self.retreat_choices and
                      self.ai.can_redirect(self.sel,self.target))
-        label='僅供觀戰' if self.side==2 else '電腦指揮' if watch else '軍令不足' if not affordable else '下令  −1' if funds else '下 令'
+        label='僅供觀戰' if self.side==2 else '電腦指揮' if watch else '軍令不足' if not affordable else f'下令  −{fee:g}' if funds else '下 令'
         if scheme:
             enabled=enabled and not blocked
             label=f'施計 −{cost} 策略點' if affordable else f'需 {cost} 策略點'
@@ -1685,7 +1735,6 @@ class Menu:
                 color=GOLD if tag in GOLD_TRAITS else PURPLE if tag==SIGNATURES.get(role) else TEAL
                 self.text(145,y,tag,11,color,True)
                 if active:self.text(145,y+13,'發動',10,GOLD)
-                elif tag=='詐謀' and row.get('deception_used'):self.text(145,y+13,'已用',10,SOFT)
                 elif ready>self.ai.frame:self.text(145,y+13,f'冷卻{(ready-self.ai.frame+FPS-1)//FPS}秒',10,SOFT)
                 desc=description(tag,role=role)
                 width=15 if len(tag)==5 else 16

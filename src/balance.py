@@ -10,6 +10,20 @@ from field_contact import field_squad,remote_pressure
 from unit_matchups import MOUNTS,drill,ORDINARY,FIELD_KINDS,BOW_SQUADS,bow_pace,CLOSE,CLEAR
 from math import expm1,log
 BASELINE=60
+ONE_HEART_RELIEF=40
+
+def limited_defense(multiplier):
+    """Full gain to +30%, then a smooth approach to +60% of native DEF."""
+    return multiplier if multiplier<=1.30 else 1.60-.09/(multiplier-1.)
+
+def limited_attack(multiplier):
+    """Full gain to +70%, then a smooth approach to +120% of base ATK."""
+    return multiplier if multiplier<=1.70 else 2.20-.25/(multiplier-1.20)
+
+def soften_defense(factor):
+    """一心 refunds part of each defense loss, never amplifying a benefit."""
+    return factor+(1.-factor)*ONE_HEART_RELIEF/100. if factor<1. else factor
+
 NEUTRAL=(BASELINE,)*4
 # One map square is 1,000 world units. A typical small outpost spans 22
 # squares, about the area of a circle of radius 2.65 squares.
@@ -36,8 +50,7 @@ BRACE_RECOVERY=0  # battle frames; every new eligible damage update can roll
 ESCORT_WEIGHT=.056
 ESCORT_LIMIT=2.8
 ESCORT_SCALE=4.5
-RENDE_SOLO=.25  # Fraction of the positive charm-intelligence gap applied to escort cover
-RENDE_ALLY=.50
+RENDE_SOLO=RENDE_ALLY=0.  # Historical report API. No combat effect.
 def escort_weight(extra):
     extra=max(0.,extra)
     # Preserve the full contribution of even a pure charisma specialist.
@@ -47,8 +60,6 @@ def escort_weight(extra):
 @lru_cache(None)
 def escort_multiplier(role,rende=0):
     lead,_,intel,charm=ratings(role)
-    # 仁德之主 changes only the intelligence input to personal escort cover.
-    if rende:intel+=max(0,charm-intel)*rende
     t,z=(max(0.,min(1.,(n-BASELINE)/(100-BASELINE))) for n in (lead,intel))
     return 1.+ESCORT_SCALE*(1.-(1.-t)**5)*z**3.2
 def escort_cover(role,raw,hp=1.,rende=0):
@@ -138,6 +149,8 @@ def officer(role,source=None):
     bravery=ratings(role)[1]
     return Stats(general_health(bravery),
                  factor(bravery,GENERAL_ATTACK if bravery>BASELINE else 1.)*factor(ratings(source)[3],CHARISMA))
+def personal_attack(role):
+    return officer(role).attack
 @lru_cache(None)
 def damage_taken(role):
     # A small post-hit reduction, deliberately separate from SM5's armor
@@ -148,16 +161,38 @@ def damage_taken(role):
 # already discounted raw attributes. Difficulty, spirit and morale remain in force.
 STANDARD_HP=210.
 STANDARD_ATTACK=260.
+def unshared_point(cmd,q):
+    """One officer HP in bar units. Never round a remote refund above it."""
+    # Pure Combat fixtures have one native 1000-point bar in both views.
+    # Field supplies the actor table (even when empty) for real HP conversion.
+    if not hasattr(cmd,'visible_max_hp'):return 1.
+    if q.active&1:
+        maximum=cmd.visible_max_hp.get(q.slot)
+        return 1000./maximum if maximum else 1.
+    from math import ceil
+    maximum=STANDARD_HP*cmd.stats[q.slot].hp
+    return max(1,ceil(1000./maximum-1e-8)) if maximum>0 else 1
+
 def same_deputy_model(role,model):
     typ=troop_type(role)
     return typ in DEPUTIES and typ==troop_type(model)
 # A formation index describes command relationships. The model determines
 # the rank, even if a base has refilled a named officer's slot with a deputy.
-def is_general(q):return (2<=q.owner<36 or q.owner in EXTRA) and q.role in ROLES and q.leader and 0<q.hp<=1000
+def is_general(q):
+    # Owner zero by itself is never an officer. Only a verified passive
+    # player snapshot can stand in for the selected model in stat calculations.
+    return ((2<=q.owner<36 or q.owner in EXTRA or (q.owner==0 and getattr(q,'human',False)))
+            and q.role in ROLES and q.leader and 0<q.hp<=1000)
 def is_deputy(q):
     return bool((2<=q.owner<36 or q.owner in EXTRA) and q.leader and 0<q.hp<=1000
                 and troop_type(q.role) in DEPUTIES)
 def is_officer(q):return is_general(q) or is_deputy(q)
+
+def contact_roster(groups,cmd):
+    """Include the native player for terrain and shared attack strength only."""
+    hero=getattr(cmd,'player_officer',None)
+    if hero is None or hero.slot in groups or not hero.count or not is_general(hero):return groups
+    return {**groups,hero.slot:hero}
 
 def level(cmd,a,d):
     """Close enough in height for a to fight d. The game keeps a squad's height only until the
@@ -226,14 +261,16 @@ def guard_ratings(stationed):
     return {k:(max(BASELINE,t),max(BASELINE,z)) for k,(t,z,m) in stationed.items()}
 def garrisons(scene,groups,positions=None,inactive=()):
     return guard_ratings(stationed_ratings(scene,groups,positions,inactive))
-def charisma_sources(scene,groups,officers,positions,attached):
+def charisma_sources(scene,groups,officers,positions,attached,*,inactive=(),affiliations=None):
     """An officer's attack has one donor. Soldiers retain their own commander's
     defense and accept at most one other nearby officer's defense."""
     loc={q.slot:(positions or {}).get(q.slot,(q.x,q.z)) for q in groups.values()}
     candidates=defaultdict(list)
     for q in groups.values():
-        if q.count and is_general(q):
-            candidates[q.team].append((ratings(q.role)[3],q.slot,q.role,*loc[q.slot]))
+        if (q.count and is_general(q) and q.owner not in inactive and
+                (q.observed is None or q.observed>0)):
+            side=affiliations.get(q.owner,q.team) if affiliations else q.team
+            candidates[q.team,side].append((ratings(q.role)[3],q.slot,q.y,*loc[q.slot]))
     for team in candidates:
         # A slot tie-breaker makes equal scores independent of iteration order.
         candidates[team].sort(key=lambda row:(-row[0],row[1]))
@@ -254,8 +291,9 @@ def charisma_sources(scene,groups,officers,positions,attached):
             superior=officers.get(q.owner if q.sub else scene.parents.get(q.owner))
         officer=is_officer(q)
         local=False
-        for score,slot,role,sx,sz in candidates[q.team]:
-            nearby=(x-sx)**2+(z-sz)**2<=CHARM_RADIUS**2
+        side=affiliations.get(q.owner,q.team) if affiliations else q.team
+        for score,slot,sy,sx,sz in candidates[q.team,side]:
+            nearby=abs(q.y-sy)<=SUPPORT_HEIGHT and (x-sx)**2+(z-sz)**2<=CHARM_RADIUS**2
             if nearby and not local and (not root or slot!=root.slot):
                 # Match identities, not ratings. A tie between two officers
                 # counts once each, while an attached escort cannot count
@@ -273,29 +311,13 @@ def retreat_loss(lead):
     return .40-.30*(max(0,min(100,lead))/100.)**3
 
 def rear_guard_sources(groups,withdrawing,disabled,positions=None):
-    """殿軍 waives only the withdrawal cost. Each living holder covers
-    their own formation plus three nearby withdrawing formations."""
+    """Withdrawal traits are exceptions to the usual retreat suppression."""
     if not withdrawing:return {}
     from personality import LABELS
-    positions=positions or {}
-    rows=[q for q in groups.values() if q.owner in withdrawing and q.owner<60
-          and not q.sub and q.count and (is_general(q) or soldier_count(q))]
-    grants={}
-    for q in groups.values():
-        if (not is_general(q) or not q.count or q.owner in disabled
-                or '殿軍' not in LABELS.get(q.role,())):continue
-        if q.owner in withdrawing:
-            grants[q.owner]=min(grants.get(q.owner,(0,q.slot)),(-1,q.slot))
-        x,z=positions.get(q.slot,(q.x,q.z))
-        near=[]
-        for a in rows:
-            if a.team!=q.team or a.owner==q.owner or abs(q.y-a.y)>SUPPORT_HEIGHT:continue
-            ax,az=positions.get(a.slot,(a.x,a.z))
-            dist=(x-ax)**2+(z-az)**2
-            if dist<=SUPPORT_RADIUS**2:near.append((dist,a.slot,a.owner))
-        for dist,_,owner in sorted(near)[:3]:
-            grants[owner]=min(grants.get(owner,(dist,q.slot)),(dist,q.slot))
-    return {i:slot for i,(_,slot) in grants.items()}
+    return {q.owner:q.slot for q in groups.values()
+            if is_general(q) and q.count and q.owner not in disabled
+            and q.owner in withdrawing and '殿軍' in LABELS.get(q.role,())
+            and (q.observed is None or q.observed>0)}
 
 class Command:
     def __init__(self,scene,groups,positions=None,confusion=None,models=None,tactics=None,*,retreat_preparing=None):
@@ -340,6 +362,7 @@ class Command:
         self.bow_spacing={}
         self.escort_quality={}
         self.tempo_attack={}
+        self.attack_roles={}
         self.ranged_attack={}
         self.mounted_attack={}
         self.mount_terrain={}
@@ -349,22 +372,29 @@ class Command:
         self.ranged_share={}
         self.cover=defaultdict(float)
         self.rende={}
-        if tactics is not None:
-            from personality import LABELS
-            for q in getattr(tactics,'generals',()):
-                if q.owner in tactics.inactive or '仁德之主' not in LABELS.get(q.role,()):continue
-                # Reuse the live ally list. Extra allies never stack, and
-                # their soldiers do not enter this officer's own cover pool.
-                self.rende[q.slot]=RENDE_ALLY if tactics.friends[q.slot] else RENDE_SOLO
         self.models=models
         from combat_rules import formation_guards
         self.formation_guard=formation_guards(groups,self,positions)
         attached={i:self.officers[parent] for i,parent in getattr(scene,'escorts',{}).items()
                   if i in self.direct and parent in self.officers
                   and self.direct[i].team==self.officers[parent].team
-                  and self.officers[parent].role==scene.roster[parent][12]}
+                  and ((parent==0 and i in getattr(self.officers[parent],'company',()))
+                       or (parent!=0 and self.officers[parent].role==scene.roster[parent][12]))}
         self.attached=attached
-        self.sources,self.charms,self.ally_charms=charisma_sources(scene,available,self.officers,positions,attached)
+        # The same formation resistance covers its officers and infantry.
+        # Some direct combat checks construct a Command without Tactics.
+        hearts=getattr(getattr(tactics,'gold',None),'one_heart',None)
+        if hearts is None:
+            from personality import LABELS
+            hearts={(a.team,a.owner) for a in groups.values()
+                    if is_general(a) and a.count and (a.observed is None or a.observed>0)
+                    and '一心' in LABELS.get(a.role,())}
+        self.one_heart=set(hearts)
+        for i,chief in attached.items():
+            if (chief.team,chief.owner) in hearts:self.one_heart.add((chief.team,i))
+        sides=getattr(tactics,'affiliations',None) or {}
+        self.sources,self.charms,self.ally_charms=charisma_sources(
+            scene,available,self.officers,positions,attached,inactive=inactive,affiliations=sides)
         disabled=(set(getattr(tactics,'inactive',()))-self.withdrawing)|self.confusion.keys()
         # While forming up, the unit cannot attack, but needs no rear-guard
         # slot and pays no defense penalty until its actual departure.
@@ -374,14 +404,39 @@ class Command:
         for i in departing:
             chief=self.officers.get(i) or attached.get(i)
             lead=ratings(chief.role)[0] if chief else BASELINE
-            self.withdrawal_defense[i]=1. if i in self.rear_guard else 1.-retreat_loss(lead)
+            base=1.-retreat_loss(lead)
+            if chief and (chief.team,i) in self.one_heart:base=soften_defense(base)
+            self.withdrawal_defense[i]=base*(1.30 if i in self.rear_guard else 1.)
+        if departing:
+            from personality import LABELS
+            from trait_range import within,first
+            covered=set()
+            sides=getattr(tactics,'affiliations',{})
+            for a in groups.values():
+                if (a.owner in disabled or not a.count or not is_general(a)
+                        or a.observed is not None and a.observed<=0):continue
+                tags=LABELS.get(a.role,())
+                if '惰弱' in tags and a.owner in departing:
+                    self.withdrawal_defense[a.owner]=(self.defense_multiplier(a,1.-retreat_loss(ratings(a.role)[0]))
+                                                      *self.defense_multiplier(a,.85))
+                if '血路' in tags:
+                    targets=[d for d in self.officers.values() if d.owner in departing
+                             and d.owner!=a.owner and d.team==a.team and d.count
+                             and d.owner not in disabled and (d.observed is None or d.observed>0)
+                             and sides.get(d.owner,d.team)==sides.get(a.owner,a.team) and within(a,d)]
+                    covered.update(d.owner for d in first(a,targets))
+            for i in covered:self.withdrawal_defense[i]*=1.2
         # Only another formation's living primary commander can inspire
         # soldiers. Keep this separate from officer attack and troop guard.
         self.ally_attack={}
         positions=positions or {}
         allies=defaultdict(list)
+        player=self.officers.get(0)
+        company=getattr(player,'company',())
         for chief in self.officers.values():
-            if chief.owner in self.withdrawing:continue
+            if (chief.owner in self.withdrawing or chief.owner in inactive
+                    or chief.observed is not None and chief.observed<=0
+                    or chief.owner in company and chief.team==player.team):continue
             score=ratings(chief.role)[3]
             if chief.count>0 and score>BASELINE:
                 allies[chief.team].append((factor(score,ALLY_CHARISMA),chief.owner,
@@ -412,6 +467,8 @@ class Command:
                     x,z=positions.get(q.slot,(q.x,q.z))
                     for boost,owner,sx,sz,sy in allies[q.team]:
                         if owner==root.owner or abs(q.y-sy)>SUPPORT_HEIGHT:continue
+                        if sides and sides.get(owner,q.team)!=sides.get(q.owner,q.team):continue
+                        if owner==0 and q.owner in company:continue
                         if (x-sx)**2+(z-sz)**2<=CHARM_RADIUS**2:
                             self.ally_attack[q.slot]=boost
                             break
@@ -458,14 +515,20 @@ class Command:
     def readiness(self,q):
         if q.owner in self.concealed:return 1.
         return 1.-max(0.,min(.60,self.confusion[q.owner].reduction)) if self.locked(q) else 1.
+    def defense_multiplier(self,q,value):
+        return soften_defense(value) if (q.team,q.owner) in self.one_heart else value
+    def defense_readiness(self,q):
+        # Do not modify readiness() itself. That would also restore attack.
+        return self.defense_multiplier(q,self.readiness(q))
     def retreat_defense(self,q):
         return self.withdrawal_defense.get(q.owner,1.)
     def ordinary_defense(self,q):
         # Applied after the native ceiling. Tower-only corrections keep their
         # own retreat rule and never debit opening exposure a second time.
-        return self.retreat_defense(q)*self.opening_defense.get(q.slot,1.)
+        return self.retreat_defense(q)*self.defense_multiplier(q,self.opening_defense.get(q.slot,1.))
     def standing_factor(self,q):
-        return self.standing.get(q.owner if q.owner<60 else (q.owner,q.slot),1.)
+        value=self.standing.get(q.owner if q.owner<60 else (q.owner,q.slot),1.)
+        return self.defense_multiplier(q,value)
     def refresh_attack_windows(self,initial=False):
         t=self.tactics
         if not t or not t.reactions:return
@@ -475,7 +538,7 @@ class Command:
         for j in active|self.attack_windows.keys():
             q=self.groups.get(j)
             if not q:continue
-            pair=self.ordinary_parts(q,False)
+            pair=self.ordinary_parts(q,False,window=True)
             if self.attack_windows.get(j,(0,0))==pair:continue
             if pair==(0,0):self.attack_windows.pop(j,None)
             else:self.attack_windows[j]=pair
@@ -484,56 +547,96 @@ class Command:
                 if not is_officer(q):self.stats[j]=self.trooper(q,q.role)
                 self.attacker_scales=None
 
-    def ordinary_parts(self,q,defending):
-        if not self.tactics.reactions:return (0,0)
+    def ordinary_parts(self,q,defending,window=False,*,officer=True):
         w,a=self.tactics.parts(q,'weizhen')
         own,ally=self.tactics.parts(q,'wall' if defending else 'edge')
-        return w+own,max(min(20,a),min(6 if defending else 18,ally))
+        gold=getattr(self.tactics,'gold',None)
+        direct,nearby,_=gold.parts(q,defending,officer=officer) if gold and not window else (0,0,0)
+        return direct+w+own,max(nearby,min(20,a),min(6 if defending else 18,ally))
 
-    def inspiration(self,q,defending=False,*,officer=True):
+    def inspiration(self,q,defending=False,*,officer=True,details=None):
         # Read after the skill step. The release and expiry frames are the
         # same for visible actors, officer combat and unrendered soldiers.
         standing=self.standing_factor(q) if defending else 1.
         if self.tactics is None:return standing
         read=self.tactics.reaction
+        gold=getattr(self.tactics,'gold',None)
         # Soldier attack is already settled per model (including timed
         # effects). Applying another factor here would double the same aura.
         if defending:
-            own,ally=self.ordinary_parts(q,True)
-            bonus=own+ally
+            own,ally=self.ordinary_parts(q,True,officer=officer)
+            if officer and gold:
+                own+=gold.personal_defense.get(q.key,0)
         elif officer:
             command=self.battle.get(q,'command_attack') if self.battle else 0
             own,ally=self.ordinary_parts(q,False)
-            bonus=own+max(ally,command)
-        else:bonus=0
+            ally=max(ally,command)
+        else:own=ally=0
+        bonus=own+ally
         penalty=min(13 if defending else 8,read(q,'expose' if defending else 'weaken'))
         # Apply soldier penalties once for visible actors and offscreen reserves.
         # A general and the soldiers in his own slot use different paths.
         if not officer and self.battle:
             penalties=self.battle.soldier_expose if defending else self.battle.soldier_weaken
             penalty=max(penalty,penalties.get(q.slot,0))
-        normal=1.+(bonus-penalty)/100.
+        if gold:penalty=max(penalty,gold.parts(q,defending)[2])
+        if defending and (q.team,q.owner) in self.one_heart:
+            penalty*=1.-ONE_HEART_RELIEF/100.
+        normal=max(.25,1.+(bonus-penalty)/100.)
+        if details is not None:
+            details.update(own=own,ally=ally,enemy=penalty,standing=standing,factor=normal*standing)
         return normal*standing
-    def defense_factor(self,q,*,officer=True):
-        defense=self.readiness(q)*self.inspiration(q,True,officer=officer)*self.ordinary_defense(q)
+    def armor_factor(self,q,*,officer=True,dm=1.,role=None,models=None):
+        raw=dm*self.defense_readiness(q)*self.inspiration(q,True,officer=officer)*self.ordinary_defense(q)
+        if not officer and (q.slot in self.garrison or getattr(q,'aux_guard',False)):
+            # A stationed officer changes the guard's armor, never its HP.
+            # Apply the old effective-life multiplier *before* the shared
+            # curve so readiness, posture and support all use the same cap.
+            models=self.models if models is None else models
+            if role is None and models is not None and raw>0:
+                # Slot zero has its own HP. Average the actual followers'
+                # damage after capping each shield or ordinary model.
+                members=models.get(q.kind,()) if isinstance(models,dict) else models[q.kind]
+                roles=[r for r in members[1:q.full] if 350<=troop_type(r)<375]
+                if roles:
+                    loss=sum(roles.count(r)/limited_defense(raw*self._guard_support(q,r))
+                             for r in dict.fromkeys(roles))
+                    return len(roles)/loss
+            raw*=self._guard_support(q,q.role if role is None else role)
+        return limited_defense(raw)
+    def defense_factor(self,q,*,officer=True,dm=1.,models=None):
+        # Formation cover is separately accounted for after a hit.
+        defense=self.armor_factor(q,officer=officer,dm=dm,models=models)
         return defense/(1.-self.formation_guard.get(q.slot,0.)) if officer else defense
     def outgoing_scales(self,q):
         if self.attacker_scales is None:
             from combat_rules import frontage
             frontage(self.groups,self)
         return self.attacker_scales.get(q.slot,(1.,1.))
-    def attack_factor(self,q,stats,*,officer,role=None):
-        if q.owner in self.withdrawing:return stats.attack
+    def attack_factor(self,q,stats,*,officer,role=None,am=1.):
+        # Callers multiply by readiness. Include it when testing the knee
+        # so that the final multiplier is priced exactly once.
+        if q.owner in self.withdrawing:return stats.attack*limited_attack(am)
         power=stats.attack
         if self.war:power*=self.war.modifier(self,q,False,officer,role)
         general,melee=self.outgoing_scales(q)
         if officer:
             power*=general
             if q.slot in self.unrivalled:power*=self.unrivalled[q.slot][1]
+            elif q is getattr(self,'player_officer',None) and self.player_solo:power*=self.player_solo[1]
         elif troop_type(q.role if role is None else role) not in RANGED:power*=melee
-        return power*self.inspiration(q,officer=officer)
-    def attack(self,q):
-        return self.attack_factor(q,self.stats[q.slot],officer=is_officer(q))*self.readiness(q)
+        power*=am*self.inspiration(q,officer=officer)
+        if officer:
+            # Preserve the actor's native normalization and own bravery,
+            # while including support from allies and deputy tactics.
+            base=stats.attack*personal_attack(q.role)/self.stats[q.slot].attack
+        else:
+            base=self.troop_base(q,q.role if role is None else role).attack
+        ready=self.readiness(q)
+        if power*ready<=1.70*base or base<=0:return power
+        return base*limited_attack(power*ready/base)/ready
+    def attack(self,q,*,am=1.):
+        return self.attack_factor(q,self.stats[q.slot],officer=is_officer(q),role=q.role,am=am)*self.readiness(q)
     def guard(self,q):
         return damage_taken(q.role) if is_general(q) and q.owner not in self.withdrawing else 1.
     def vitality(self,q):
@@ -614,33 +717,28 @@ class Command:
                 power=base*(power+extra*self.mounted_attack[q.slot]/share)
             else:power*=self.line.get(q.slot,(1.,1.))[0]
         return power*self.readiness(q)*self.inspiration(q,officer=False)
-    def soldier_power(self,q,models=None):
+    def soldier_power(self,q,models=None,*,am=1.):
         # Average attack * frequency per model, avoiding a cross bonus between
         # the archers and swordsmen of the same mixed squad.
         if models is None:models=self.models
         if models is not None:
             self.formation(q,models)
-            power=self.tempo_attack[q.slot]
-            ranged=self.ranged_attack[q.slot]
+            # Price each model, then multiply by its rate and share.
+            power=sum(self.attack_factor(q,stats,officer=False,role=role,am=am)*weight
+                      for role,stats,weight in self.attack_roles[q.slot])
         else:
             role=350 if is_officer(q) else q.role
-            power=self.trooper(q,role).attack*self.cadence(q,role)
-            ranged=power if troop_type(role) in RANGED else 0.
-        melee=self.outgoing_scales(q)[1]
-        if self.war:
-            # Apply terrain independently as well, including in mixed squads.
-            m,f=self.line.get(q.slot,(1.,1.))[:2]
-            if q.slot in self.mount_terrain and models is not None:
-                base,extra=self.mount_terrain[q.slot]
-                power=(power-ranged+extra*self.mounted_attack[q.slot])*melee*base+ranged*f
-            else:power=(power-ranged)*melee*m+ranged*f
-        elif melee!=1.:power=(power-ranged)*melee+ranged
-        return power*self.readiness(q)*self.inspiration(q,officer=False)
-    def trooper(self,q,role):
+            power=self.attack_factor(q,self.trooper(q,role),officer=False,role=role,am=am)*self.cadence(q,role)
+        return power*self.readiness(q)
+    def troop_base(self,q,role):
         if q.owner in self.withdrawing:return Stats()
         base=soldier(*self.bonuses[q.slot],role,self.charms[q.slot],self.ally_charms.get(q.slot,BASELINE))
         life,damage,_=self.field_drill(q,role)
         if life!=1. or damage!=1.:base=Stats(base.hp*life,base.attack*damage,base.defense)
+        return base
+    def _troop_stats(self,q,role):
+        if q.owner in self.withdrawing:return Stats()
+        base=self.troop_base(q,role)
         boost=self.ally_attack.get(q.slot,1.)
         if boost!=1. and 350<=troop_type(role)<375:
             base=Stats(base.hp,base.attack*boost,base.defense)
@@ -648,6 +746,23 @@ class Command:
         hp,attack,_=self.battle.modifiers(q,role,attack=self.attack_windows.get(q.slot,(0,0)))
         if hp==attack==1.:return base
         return Stats(base.hp*hp,base.attack*attack,base.defense)
+    def _guard_base(self,q,role):
+        # Detached guards can have an ordinary captain. Keep that captain's
+        # intrinsic troop rating even as a field officer's aura comes and goes.
+        if getattr(q,'aux_guard',False) and q.owner not in self.withdrawing:
+            lead,_,intel,_=ratings(q.role)
+            return soldier(lead,intel,role)
+        return Stats()
+    def _guard_support(self,q,role):
+        return self._troop_stats(q,role).durability/self._guard_base(q,role).durability
+    def trooper(self,q,role):
+        stats=self._troop_stats(q,role)
+        # Stats.durability is applied to visible maximum HP and reserve
+        # damage. Guard support is already counted in armor_factor().
+        if q.slot in self.garrison or getattr(q,'aux_guard',False):
+            base=self._guard_base(q,role)
+            return Stats(base.hp,stats.attack,base.defense)
+        return stats
     def escort(self,q):
         if self.models is None:
             return self.trooper(q,350 if is_officer(q) else q.role)
@@ -683,7 +798,9 @@ class Command:
                 hp={r:m.hp/self.field_drill(q,r)[0] for r,m in stats.items()}
                 self.escort_quality[q.slot]=sum(hp[r] for r in roles)/len(roles)*self.troops[q.slot].defense
             else:self.escort_quality[q.slot]=self.troops[q.slot].durability
-            power={r:m.attack*self.cadence(q,r) for r,m in stats.items()}
+            pace={r:self.cadence(q,r) for r in stats}
+            self.attack_roles[q.slot]=tuple((r,m,pace[r]*roles.count(r)/len(roles)) for r,m in stats.items())
+            power={r:m.attack*pace[r] for r,m in stats.items()}
             parts=[power[r] for r in roles]
             self.tempo_attack[q.slot]=sum(parts)/len(parts)
             self.ranged_attack[q.slot]=sum(v for v,r in zip(parts,roles) if troop_type(r) in RANGED)/len(parts)
@@ -737,24 +854,26 @@ class Reserves:
             d=groups.get(q.target)
             if crowd is not None and getattr(crowd,'links',{}).get(q.slot)!=q.target:continue
             if d and d.team!=q.team and not cmd.locked(q) and level(cmd,q,d) and (q.x-d.x)**2+(q.z-d.z)**2<=q.reach**2:
-                if is_officer(q) and not soldier_count(q):
-                    power=cmd.attack(q)
-                else:
-                    power=cmd.soldier_power(q,models)
-                    # One leader among the bodies in a mixed reserve attack.
-                    # Preserve the existing soldier rate and add only his increment.
-                    if q.slot in cmd.unrivalled:
-                        boost=cmd.unrivalled[q.slot][1]
-                        power+=cmd.attack(q)*(1.-1./boost)/(1+soldier_count(q))
                 if (morale is not None and d.team in (0,1) and q.team in (0,1)
                         and field_squad(d,cmd.scene) and field_squad(q,cmd.scene)):
                     attack=factors(q.team,q.spirit,morale,q.script_power,q.assault)[0]
-                    defense=factors(d.team,d.spirit,morale,d.script_power,d.assault)[1]
-                    power*=attack/defense
+                    defense=factors(d.team,d.spirit,morale,d.script_power,d.assault,
+                                    one_heart=(d.team,d.owner) in cmd.one_heart)[1]
                 else:
-                    power*=cmd.surge_attack.get(q.owner,1.)/cmd.surge_defense.get(d.owner,1.)
+                    attack=cmd.surge_attack.get(q.owner,1.)
+                    defense=cmd.defense_multiplier(d,cmd.surge_defense.get(d.owner,1.))
                     if not field_squad(q,cmd.scene):mixed.add(d.slot)
-                attackers[d.slot].append(power)
+                if is_officer(q) and not soldier_count(q):
+                    power=cmd.attack(q,am=attack)
+                else:
+                    power=cmd.soldier_power(q,models,am=attack)
+                    # Only the leader gets 天下無雙. Measure his increment
+                    # after the curve rather than boosting the whole squad.
+                    if q.slot in cmd.unrivalled:
+                        boost=cmd.unrivalled[q.slot][1]
+                        extra=cmd.attack(q,am=attack)-cmd.attack(q,am=attack/boost)
+                        power+=extra/(1+soldier_count(q))
+                attackers[d.slot].append(power/cmd.defense_factor(d,officer=False,dm=defense,models=models))
         nxt={}
         for j,v in powers.items():
             q=groups[j]
@@ -773,11 +892,11 @@ class Reserves:
                 if 0<loss<q.capacity*.5:
                     if j in attackers:
                         atk=sum(attackers[j])/len(attackers[j])
-                        scale=atk/(v.durability*cmd.defense_factor(q,officer=False))
+                        scale=atk/v.durability
                         scale*=reserve_factor(q,cmd.scene,models)
                     else:
                         # Tower-only damage is native. Apply earned defense once.
-                        scale=1./(cmd.standing_factor(q)*cmd.retreat_defense(q))
+                        scale=1./limited_defense(cmd.standing_factor(q)*cmd.retreat_defense(q))
                     diff=loss*(1.-scale)+old[3]
                     shift=round(diff)
                     carry=diff-shift

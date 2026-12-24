@@ -192,7 +192,7 @@ class Radar:
             # A visible scout is not permission to show the rest of its army.
             for owner,group in sight.units.items():
                 for q in group:
-                    if q.team!=m.side and (owner in m.ai.hidden or not seen_by(sight,m.side,q)):
+                    if q.team!=m.side and not seen_by(sight,m.side,q,m.ai,owner=owner):
                         continue
                     dot((q.x,q.z),q.team)
         for _,_,p in marches:dot(p,m.side)

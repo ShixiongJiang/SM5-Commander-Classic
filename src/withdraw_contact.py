@@ -4,6 +4,8 @@ from math import hypot
 
 from stratagems import FPS
 from war_ground import open_line
+from personality import LABELS
+from contact_idle import OFFICER_RANGE, contact
 
 
 def near(a, b, radius):
@@ -19,7 +21,8 @@ class WithdrawalContacts:
         self.progress = {}
         self.frame = -1
 
-    def update(self, frame, groups, leaders, retreat, objectives, blocked, posts, *, scene=None, gates=None):
+    def update(self, frame, groups, leaders, retreat, objectives, blocked, posts, *, scene=None, gates=None,
+               focus=None, hidden=(), player=None):
         """Return verified native objectives that need the disengage bit.
 
         A withdrawing officer can get home long before a deputy or a group
@@ -65,6 +68,22 @@ class WithdrawalContacts:
                 routed[d.owner].append(d)
         self.rear = rear
 
+        def local_enemy(q, d, except_owner=None):
+            # A proximate body can be on the other side of a closed gate.
+            # Use the same 3D melee radius and gate checks as visible actors.
+            return (scene is not None and gates is not None and d.team!=q.team and d.count
+                    and d.owner!=except_owner and d.owner not in hidden and d.owner not in retreat
+                    and d.slot not in rear and (not d.leader or d.hp>0)
+                    and contact(scene.grid,gates,(q.x,q.y,q.z),(d.x,d.y,d.z),min(q.reach,OFFICER_RANGE)))
+
+        def blockers(i, except_owner=None):
+            for q in columns[i]:
+                if player is not None and local_enemy(q,player,except_owner):yield player.slot
+                for d in groups.values():
+                    if (abs(q.x-d.x)<=OFFICER_RANGE and abs(q.z-d.z)<=OFFICER_RANGE
+                            and local_enemy(q,d,except_owner)):
+                        yield d.slot
+
         # q.target is a squad index, including for the trailing infantry.
         # Do not rely on a main-to-main lock or a visible 3D actor.
         locks = defaultdict(set)
@@ -97,6 +116,19 @@ class WithdrawalContacts:
         for i,j in named.items():
             q = leaders[i]
             key = (q.key, q.team, leaders[j].key, j)
+            # A nearby interceptor cannot divert a 長驅 column. Use the
+            # movement flag only until any squad can engage the named enemy.
+            # Its owner remains hittable and the paid objective is unchanged.
+            if focus and focus.locked.get(i)==j:
+                if i in posts:posts[i]['long_drive']=j
+                if i not in focus.reachable and (i in distractions or self.diverted.get(i)==key):
+                    diverted[i]=key
+                    release[i]=objectives[i]
+                continue
+            if focus and j in focus.guards.get(i,{}):
+                # A guard in reach can already take contact before the
+                # command panel finishes the temporary native redirection.
+                continue
             # A named target can be close in map coordinates but unreachable
             # across a closed gate. Let the officer answer a local attack even
             # before the engine has acquired a diversion. Keep the paid order.
@@ -108,11 +140,13 @@ class WithdrawalContacts:
                 continue
             if override and not nearby:
                 diverted[i] = key
-            # A stalled pursuing officer can be taking hits while the native
-            # disengage flag suppresses every response (樂進 at 官渡).
-            # Release the flag only for direct attackers while moving. After
-            # two seconds pinned in place allow other close blockers too.
-            # Keep the paid objective and resume once the way is clear.
+            # Preserve scripted/final pursuits and a named chase of a retreat.
+            # An ordinary column can answer a local threat straight away,
+            # even if it has not yet been struck (樂進 at 官渡).
+            if j in retreat or i in getattr(focus,'missions',()):
+                if i in diverted:release[i]=objectives[i]
+                continue
+            close=set(blockers(i,j))
             if scene is not None and gates is not None and q.node:
                 watch = prior.get(i)
                 if not watch or watch[0] != key or hypot(q.x-watch[1], q.z-watch[2]) > 350:
@@ -120,18 +154,19 @@ class WithdrawalContacts:
                 self.progress[i] = watch
                 pinned = frame-watch[3] >= 2*FPS
                 candidates = groups.values() if pinned else incoming.get(q.slot, ())
-                close = {d.slot for d in candidates
+                close.update(d.slot for d in candidates
                          if d.team != q.team and d.count
                          and d.owner != j and d.node == q.node
-                         and d.owner not in retreat and d.slot not in rear
+                         and d.owner not in hidden and d.owner not in retreat and d.slot not in rear
+                         and (not d.leader or d.hp>0)
                          and near(q, d, min(1000, q.reach))
                          and (pinned or near(q, d, d.reach))
-                         and open_line(scene, gates, q, d)}
-                if close:
-                    self.intercepted[i] = (j, close)
-                    if i in posts:
-                        posts[i]['intercepted_by'] = sorted(close)
-                    continue
+                         and open_line(scene, gates, q, d))
+            if close:
+                self.intercepted[i] = (j, close)
+                if i in posts:
+                    posts[i]['intercepted_by'] = sorted(close)
+                continue
             if i in diverted:
                 release[i] = objectives[i]
                 if i in posts:
@@ -154,7 +189,14 @@ class WithdrawalContacts:
                                               for d in routed[j] if a.team != d.team))}
             if not avoid:
                 continue
+            if ('莽撞' in LABELS.get(q.role,()) and avoid & retreat
+                    and not (set(posts.get(i,{}).get('opponents',())) - set(retreat))):
+                # Do not disengage a real withdrawing column between the
+                # officer's first local lock and the temporary attack order.
+                continue
             held[i] = key, avoid
+            if next(blockers(i),None) is not None:
+                continue
             if not current.intersection(avoid):
                 if any(d.team != q.team and d.owner not in retreat and d.slot not in rear
                        and near(q, d, max(2500, q.reach)) for d in groups.values()):

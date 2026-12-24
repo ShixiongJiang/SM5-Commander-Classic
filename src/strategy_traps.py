@@ -7,6 +7,7 @@ from dataclasses import replace
 from struct import unpack_from
 from balance import is_general
 from rest import IDLE_RADIUS
+from personality import LABELS
 from stratagems import FPS,PREPARATIONS,followers,location
 from war_ground import overlooks,slope_links
 from woodland import forest_id
@@ -171,7 +172,7 @@ class Traps:
             q=leaders.get(i)
             opt=self.options.get(str(i),{})
             r=dict(id=req['id'],source=i,team=q.team if q else -1,role=req['source_role'],
-                   kind=kind,started=frame,ready=frame+PREP_TIME,end=0,point=opt.get('point'),
+                   kind=kind,started=frame,ready=frame+(20*FPS if q and "築城" in LABELS.get(q.role,()) else PREP_TIME),end=0,point=opt.get('point'),
                    site=opt.get('site') if kind==FIRE else None,forest=opt.get('forest') if kind==FIRE else None,
                    feet=opt.get('feet',()) if kind==ROCK else (),height=q.y if q else 0)
             if i in sides:r['command_side']=sides[i]
@@ -223,7 +224,16 @@ class Traps:
             if not r.get('armed'):
                 r['armed']=True
                 self.announce(r,frame,'ready')
+            # Resolve simultaneous crossings together: a friendly specialist
+            # entering on this tick can protect the other entrants as well.
             if not entrants:continue
+            breaker=next((a for a in entrants if (a.team,a.owner) in tactics.gold.disarm),None)
+            if breaker:
+                self.announce(r,frame,'cancel','陷阱遭拆除',target=breaker)
+                self.active.pop(i)
+                self.outside.pop(i)
+                self.placements.pop(i,None)
+                continue
             d=min(entrants,key=lambda v:(dist(location(v),r['point']),v.slot))
             setup=self.placements[i]
             row=self.effects.trigger(frame,r['kind'],setup.origin,d,tactics,r['site'],setup=setup)

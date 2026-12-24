@@ -14,6 +14,9 @@ __pycache__/
 # Classic uses the original rule-based commander. Keep training and inference
 # artifacts in the separate development repository.
 /CommanderV3/
+/CommanderV5*/
+/Qwen*/
+/training/
 /simulator/
 /src/commander_*
 !/src/commander_rescue.py
@@ -26,3 +29,4 @@ __pycache__/
 *.safetensors
 *.npy
 *.npz
+*.gguf

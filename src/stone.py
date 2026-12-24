@@ -3,6 +3,7 @@ from math import hypot
 from balance import ratings,NEUTRAL
 from personality import profile,SIGNATURES
 from gold_status import duration_factor,success_factor
+from adviser_relief import field as status_field
 from skills import bound,roll,FPS
 
 CHECK=8*FPS
@@ -31,8 +32,8 @@ def array_stats(q,d,tactics):
     enhancement=tactics.battle.array.get(q.slot,0)/100.
     # The multiplier is already in seconds. Move the ordinary caps by the
     # same ratio so a short Stone still receives the full 神眼 reduction.
-    local=duration_factor(tactics,d)
-    return (100. if array else bound(chance,3.,16.)*success_factor(tactics,q),
+    local=duration_factor(tactics,d,q)
+    return (100. if array or status_field(tactics).guaranteed(q) else bound(chance,3.,16.)*success_factor(tactics,q),
             bound(seconds,2.*local,((6.5+enhancement) if array else 4.5)*local))
 
 class Stones:
@@ -50,7 +51,7 @@ class Stones:
         entries={}
         # A base and defender team share one check. A single enemy
         # formation is selected even when multiple squads enter at once.
-        for q in tactics.generals:
+        for q in getattr(tactics,'passive_generals',tactics.generals):
             site=tactics.station.get(q.slot)
             if (site is None or not profile(q.role).stone or q.owner in active or q.owner in tactics.inactive
                 or q.owner in retreat):continue
@@ -90,10 +91,16 @@ class Stones:
     def engaged(q,d,tactics,active,site):
         # Require a real in-range hostile AI engagement between these
         # formations. A passive visitor or a unit behind a cliff cannot proc.
-        for a in tactics.groups.values():
-            if a.owner not in (q.owner,d.owner) or a.owner in active or a.owner in tactics.withdrawing:continue
-            b=tactics.groups.get(a.target)
-            if not b or b.owner!=(q.owner if a.owner==d.owner else d.owner):continue
+        groups=getattr(tactics,'passive_groups',tactics.groups)
+        company=getattr(q,'company',())
+        for a in groups.values():
+            if (a.owner not in (q.owner,d.owner) and a.owner not in company
+                    or a.owner in active or a.owner in tactics.withdrawing):continue
+            b=groups.get(a.target)
+            if not b:continue
+            if a.owner==d.owner:
+                if b.owner!=q.owner and b.owner not in company:continue
+            elif b.owner!=d.owner:continue
             if tactics.sites.get(a.slot)!=site or tactics.sites.get(b.slot)!=site:continue
             if (a.team!=b.team and abs(a.y-b.y)<=1400 and
                     hypot(a.x-b.x,a.z-b.z)<=a.reach and a.count and b.count):return True

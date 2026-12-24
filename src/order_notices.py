@@ -20,10 +20,19 @@ class Notice:
     officer:tuple=None
     private:int=None
     issued:int=None
+    participants:tuple=()
 
     @property
     def text(self):
         return ''.join(word for word,_ in self.spans)
+
+    def current(self,ctrl):
+        """A departed officer can leave a name and scripted role in the slot."""
+        b=ctrl.b
+        for slot,role,side in self.participants:
+            if slot not in b.units or b.roles.get(slot)!=role:return False
+            if side is not None and ctrl.side(slot)!=side:return False
+        return True
 
     def map_point(self,ctrl,viewer):
         """Orders use tile centres. Officers use only the viewer's visible contact."""
@@ -51,6 +60,12 @@ class OrderFeed:
             self.pending.insert(index,notice)
         else:
             self.pending.append(notice)
+
+    def discard_departed(self,ctrl):
+        # Never touch the game's current line. Only pending instructions
+        # refer to living units. Cast results and armed traps are history.
+        if self.pending and any(not item.current(ctrl) for item in self.pending):
+            self.pending=deque(item for item in self.pending if item.current(ctrl))
 
     def resolve(self,event):
         """Complete the paid cast's own line, even if already visible."""
@@ -167,9 +182,21 @@ def announce(c,side,i,kind,target=None,cast_id=None):
         if kind=='隱藏' and target is not None:tile=tuple(target)
         spans.append((ACTION.get(kind,kind),TEXT))
     spans.append(('！',TEXT))
-    role=getattr(b,'roles',{}).get(subject)
+    roles=getattr(b,'roles',{})
+    role=roles.get(subject)
+    participants=()
+    if not cast_id:
+        named=[chief]
+        if kind not in ('大撤退','總攻'):named.append(i)
+        if kind in OFFICER or kind=='總攻':named.append(subject)
+        # A tile marker alone cannot identify the recipient of a withdrawal.
+        # In a mass command the first unit is only the shared billing handle.
+        participants=tuple((slot,roles[slot],c.side(slot) if hasattr(c,'side') else None)
+                           for slot in dict.fromkeys(named)
+                           if slot is not None and slot in roles and slot in getattr(b,'units',()))
     feed.enqueue(Notice(tuple(spans),cast_id,tile,(subject,role),
-                        side if kind in ('隱藏','火計準備','落石準備') else None,getattr(c,'frame',None)))
+                        side if kind in ('隱藏','火計準備','落石準備') else None,getattr(c,'frame',None),
+                        participants))
 
 def preparation_notice(c,event):
     """Serialize starts, interruptions and activations through the native report queue."""

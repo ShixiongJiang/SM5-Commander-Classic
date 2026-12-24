@@ -6,12 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from retreat_route import cell, path
 from rockfall import AUTO_ROOT_CHANCE, auto_root_roll, auto_root_seconds, root_seconds
+from adviser_relief import StatusField
+from adviser_tactics import adjusted, contest
 
-COSTS={'挑釁':1,'偽報':2,'離間':3}
+COSTS={'挑釁':1,'偽報':2,'離間':2}
 KINDS=tuple(COSTS)
 PREPARATIONS=('火計準備','落石準備')
 ORDER_KINDS=KINDS+PREPARATIONS
-COSTS.update(dict.fromkeys(PREPARATIONS,2))
+COSTS.update(dict.fromkeys(PREPARATIONS,1))
 RANGE=6.
 FPS=60
 
@@ -149,7 +151,7 @@ class Stratagems:
         return pending
 
     def step(self,frame,scene,groups,leaders,orders,confused,gates,ownership,paused=(),players=(),
-             concealed=(),withdrawals=(),draw=None,*,affiliations=None,rivals=False):
+             concealed=(),withdrawals=(),draw=None,*,affiliations=None,rivals=False,adviser_zhi=None):
         sides=affiliations or {}
         def hostile(a,d):
             # SM5's combat bucket 1 contains both red and yellow. They can
@@ -195,7 +197,7 @@ class Stratagems:
                     aim(r,d,v)
                     if v.owner in leaders:r['target_role']=leaders[v.owner].role
                 else:r.update(target=-1,target_role=-1,point=None)
-        sight=None
+        sight=status=None
         for req in orders:
             if req['kind'] in PREPARATIONS:continue
             i,j=req['source'],req['target']
@@ -228,8 +230,20 @@ class Stratagems:
                     continue
             elif not reachable(scene,location(d),location(a) if kind=='挑釁' else point,gates,held):continue
             chance,seconds=odds(ratings(a.role)[2],ratings(d.role)[2])
-            roll=secrets.randbelow(1000)/10 if draw is None else draw()
-            self.notice.update(chance=chance,seconds=seconds)
+            if status is None:
+                status=StatusField(scene,groups,set(paused).union(confused,withdrawals,concealed,players),
+                                   ownership=ownership,affiliations=sides,rivals=rivals)
+            factor=status.factor(d,kind,a)
+            if not factor:
+                self.notice.update(chance=0.,seconds=0.,text=title+'，對方免疫')
+                continue
+            base=status.strategy_chance(a,kind,chance)
+            source_zhi,target_zhi=contest(scene,a,d,sides,adviser_zhi)
+            chance=adjusted(base,source_zhi,target_zhi,guaranteed=status.guaranteed(a))
+            seconds=round(FPS*seconds*factor)/FPS
+            roll=secrets.randbelow(100000)/1000 if draw is None else draw()
+            self.notice.update(chance=chance,seconds=seconds,adviser_pp=round(chance-base,3),
+                               source_zhi=source_zhi,target_zhi=target_zhi)
             if roll>=chance:
                 self.notice['text']=title+'，被識破'
                 continue
@@ -241,10 +255,12 @@ class Stratagems:
             if j in sides:row['command_side']=sides[j]
             if a.team==d.team:row['rival_cast']=True
             self.active[j]=row
-            self.notice.update(text=title+f'成功，持續{seconds:g}秒',success=True)
+            display=f'{seconds:.2f}'.rstrip('0').rstrip('.')
+            self.notice.update(text=title+f'成功，持續{display}秒',success=True)
         return self.active
 
-    def rocks(self,frame,hits,scene,groups,leaders,confused,players=(),*,origins=None,token=None):
+    def rocks(self,frame,hits,scene,groups,leaders,confused,players=(),*,origins=None,token=None,
+              paused=(),affiliations=None,ownership=None):
         from balance import ratings
         # A cast may hit both the officer and several soldiers, repeatedly.
         # Only its first paid hit on a formation can start the stop timer.
@@ -252,6 +268,7 @@ class Stratagems:
         # A paid trap hit keeps its original caster even if the game has
         # recycled the source slot. Normal specials still use live groups.
         origins=origins or {}
+        status=None
         for source,slot,started in sorted(hits):
             a=origins.get((source,slot,started),groups.get(source))
             v=groups.get(slot)
@@ -268,10 +285,16 @@ class Stratagems:
             if i not in confused and i not in self.active:
                 # A soldier, attached officer or escort uses its independent
                 # formation leader's resistance, even if hit before the leader.
-                if not prepared and auto_root_roll(token,a.team,a.owner,started,i)>=AUTO_ROOT_CHANCE:
+                if status is None:
+                    status=StatusField(scene,groups,set(paused).union(confused,players),
+                                       ownership=ownership,affiliations=affiliations)
+                factor=status.factor(d,'止步',a)
+                if not factor:continue
+                chance=(1. if prepared else AUTO_ROOT_CHANCE)*status.chance(a)
+                if chance<1 and auto_root_roll(token,a.team,a.owner,started,i)>=chance:
                     continue
                 seconds=root_seconds if prepared else auto_root_seconds
-                duration=seconds(ratings(a.role)[2],ratings(d.role)[2])
+                duration=seconds(ratings(a.role)[2],ratings(d.role)[2])*factor
                 self.active[i]=control('止步',frame,duration,a,d)
 
     def expand(self,scene,groups,confused):

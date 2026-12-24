@@ -5,7 +5,7 @@ from functools import lru_cache
 from struct import iter_unpack
 from campaign import split,read_record,terrain
 from unit_matchups import MOUNTS
-from balance import soldier_count,is_officer,troop_type
+from balance import soldier_count,is_officer,troop_type,contact_roster
 from vision import gate_limit,clear_path
 
 def xy(q):return q.x/1000,q.z/1000
@@ -124,7 +124,7 @@ def horse_share(cmd,q):
 
 def ranks(cmd,ground):
     """Resolve valid contacts, geometry, elevation and flanking."""
-    groups=cmd.groups
+    groups=contact_roster(cmd.groups,cmd)
     cmd.mount_terrain={}
     fronts=defaultdict(list)
     result={}

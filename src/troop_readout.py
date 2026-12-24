@@ -1,5 +1,5 @@
 """Read the panel's frozen deployment or its current field sample. No extra polling."""
-from campaign import ROLES,DEPUTY_NAMES,name as officer_name
+from campaign import ROLES,DEPUTY_NAMES,SQUADS,squad_label,name as officer_name
 
 def borrowed_slots(scene,i):
     # The loader borrows empty suffixes for other owners and gate guards.
@@ -9,13 +9,19 @@ def borrowed_slots(scene,i):
             if owner==i:borrowed.update(range(start,start+length))
     return borrowed
 
-def opening(scene,i):
-    from deployment import Row,soldiers
+def opening_row(scene,i):
+    from deployment import Row
     source=scene.roster.get(i)
     if not source or len(source)!=32:return None
     row=Row(source)
     counts=getattr(scene,'counts',{})
     row.sizes={k:counts[i,k] for k in range(10) if (i,k) in counts}
+    return row
+
+def opening(scene,i):
+    from deployment import soldiers
+    row=opening_row(scene,i)
+    if row is None:return None
     borrowed=borrowed_slots(scene,i)
     return sum(soldiers(row,k) for k in range(10) if k not in borrowed)
 
@@ -97,6 +103,74 @@ def match_team(panel,row):
         return (native_side(row.get('owner'))==panel.side==row.get('command_side',panel.side)
                 and row.get('team') in (panel.side,tactical_side(panel.side)))
     return row.get('team')==panel.side
+
+def player_owners(panel):
+    """Use the loaded scene, never the editable deployment or player marker."""
+    if panel.side!=0:return ()
+    sc=panel.game.scene
+    return tuple(i for i,parent in getattr(sc,'linked',{}).items()
+                 if parent==0 and i in sc.extra and i in sc.roster and sc.roster[i][1]==0)
+
+def player_groups(panel,owners):
+    """Opening physical squads, grouped by the owner of each live soldier total."""
+    from deployment import soldiers
+    b,c=panel.game,panel.ai
+    sample=field_sample(panel)
+    attached=deputies(panel,owners) if sample else {}
+    recovery=sample.get('recovery',{})
+    kinds={kind:squad_label(j) for j,(_,_,kind,_) in enumerate(SQUADS)}
+    result=[]
+    for i in owners:
+        row=opening_row(b.scene,i)
+        if row is None:continue
+        head=row[12]
+        present=i in b.units and b.roles.get(i)==head and c.side(i)==0
+        # A recycled slot or an old skill report cannot donate HP or soldiers.
+        hp,count=read(panel,i) if present and sample else (None,None)
+        members=dict(attached.get(i,())) if present else {}
+        squads=[]
+        for sub,role in enumerate(row[12::2]):
+            if role<0:continue
+            health=members.get(role) if sub else hp
+            if sub and present and role in DEPUTY_NAMES:
+                # Anonymous deputies have no skill packet. Recovery identifies
+                # each by team, owner, named chief (or -1), subslot and type.
+                chief=head if head in ROLES else -1
+                v=recovery.get(f'D/0/{i}/{chief}/{sub}/{role}',{}).get('hp')
+                if type(v) in (int,float) and 0<=v<=100:health=round(v*10,2)
+            label=officer_name(role) if role in ROLES else DEPUTY_NAMES.get(role,'—')
+            squads.append((label,health,kinds.get(row[13+2*sub],'—'),soldiers(row,sub)))
+        if squads:result.append((squads,count,present))
+    return result
+
+def paint_player(m,owners):
+    """At most eight physical squads. The live sample counts by formation."""
+    groups=player_groups(m,owners)
+    opening_total=sum(n for squads,_,_ in groups for _,_,_,n in squads)
+    total=sum(n or 0 for _,n,_ in groups)
+    ready=all(n is not None or not present for _,n,present in groups)
+    live=bool(m.game.frame)
+    status=f'現有 {total} 兵　' if live and ready else ''
+    m.text(382,21,status+f'開戰 {opening_total} 兵',13,'#faf3df',True,'e')
+    m.box(11,43,499,29,'#20333a')
+    for x,label in ((36,'隊'),(102,'副將'),(192,'體力'),(274,'兵種'),(360,'開戰兵力'),(451,'本隊現有')):
+        m.text(x,57,label,12,'#a3bab9',True,'center')
+    y=75
+    for idx,(squads,count,present) in enumerate(groups,1):
+        height=36*len(squads)
+        m.box(11,y,499,height-3,'#172b31' if idx%2 else '#1e3637')
+        m.box(11,y,3,height-3,'#80d5bf' if idx%2 else '#e7c686')
+        m.text(36,y+(height-3)/2,str(idx),13,'#a3bab9',True,'center')
+        amount='—' if not live else '未在場' if not present else '同步中' if count is None else f'{count} 兵'
+        m.text(451,y+(height-3)/2,amount,13,'#80d5bf' if present else '#a3bab9',True,'center')
+        for name,hp,kind,start in squads:
+            m.text(102,y+16,name,13,'#faf3df',True,'center')
+            m.text(192,y+16,percentage(hp),12,health_colour(hp) if hp is not None else '#a3bab9',True,'center')
+            m.text(274,y+16,kind,13,'#faf3df',False,'center')
+            m.text(360,y+16,f'{start} 兵',13,'#faf3df',False,'center')
+            y+=36
+    m.text(17,383,'每列顯示一個小隊。現有兵力按隊合計，不含副將。',13,'#a3bab9')
+    m.text(17,405,'副將體力以戰場回報為準。「—」表示暫無資料。',12,'#a3bab9')
 
 def deputies(panel,owners):
     """Return named attached officers in formation order. Health uses tenths of a percent."""

@@ -6,6 +6,7 @@ code, deployment rows, saved game and model resources are left untouched.
 import time,struct,hashlib
 from independent import writable
 from overhead import Overhead
+from player_gauge import PlayerGauge
 import ctypes as ct
 from battledata import Game,Region,query,pack,ints,Z,iswindow,k,function,P,w,HERE
 from campaign import name,INDEX,identify
@@ -327,15 +328,17 @@ def watch():
     names=BattleNames(g)
     glyphs=NameGlyphs(g)
     gauges=Overhead()
+    player_gauge=PlayerGauge()
     labels=set()
     try:
         last={}
         checked=None
         while iswindow(g.win):
-            message=gauges.poll(g)
-            if message:
-                try:log(message)
-                except OSError:pass
+            for display in (gauges,player_gauge):
+                message=display.poll(g)
+                if message:
+                    try:log(message)
+                    except OSError:pass
             link=None if (HERE/'combat.off').exists() else name_scene(g)
             if link and g.read(0x7b5898+0x98,8)==pack(0,0):
                 p,sc=link

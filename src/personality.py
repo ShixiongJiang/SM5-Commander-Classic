@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 import json
-from specialties import WEIWU_OWN,BOOK,BASIC,UNRIVALLED,UNRIVALLED_STEP,UNRIVALLED_GUARD_STEP,UNRIVALLED_BLOCK,UNRIVALLED_BLOCK_STEP
+from specialties import WEIWU_OWN,WEIWU_MUSOU,BOOK,BASIC,UNRIVALLED,UNRIVALLED_STEP,UNRIVALLED_GUARD_STEP,UNRIVALLED_BLOCK,UNRIVALLED_BLOCK_STEP,UNRIVALLED_BREAK
 from character_actions import ACTIONS
 
 from historical import OFFICERS
@@ -95,19 +95,20 @@ class OrderTrait:
     guards:int=0
 
 ORDER_TRAITS={
-    '兵法傳承':OrderTrait('識破埋伏、奇襲率+24點，埋伏成功率最多+20點',ambush=20,recognition=24),
-    '威震逍遙津':OrderTrait('本隊突擊可野外準備18秒，出發加成延長30秒',prepare=18),
-    '神速奔襲':OrderTrait('本隊突擊可野外準備，準備縮短至15秒',prepare=15),
-    '錦帆突襲':OrderTrait('本隊在野外也可準備突擊'),
-    '蜀中伏將':OrderTrait('隱藏準備1秒，埋伏成功率最多加12個百分點',hide=1,ambush=12),
-    '伏擊追襲':OrderTrait('設伏暴露後，近戰伏擊時限延至6秒',exposure=6),
-    '連營之計':OrderTrait('埋伏成功，目標周圍波及半徑多0.8格',spread=800),
-    '陰平奇兵':OrderTrait('下坡被發現後，近戰奇襲時限延至6秒',downhill=6),
-    '奇兵破陣':OrderTrait('奇襲成功率最多加10個百分點，識破率不變',raid=10),
-    '奇襲破營':OrderTrait('奇襲敵據點守軍，混亂攻防降幅多5個百分點，最高40%',breach=5),
-    '鐵壁':OrderTrait('同據點友軍駐防時間累積加快50%，上限不變',store=50),
-    '臨危築壘':OrderTrait('同據點友軍駐防開始累積後12秒達到最高防禦',ramp=12),
-    '陳倉死守':OrderTrait('駐守己方據點，據點兵駐防上限多2個百分點',guards=2),
+    '兵法傳承':OrderTrait('識破+24點，伏擊率最多+20點、波及半徑+0.5格',ambush=20,recognition=24,spread=500),
+    '威震逍遙津':OrderTrait('本隊突擊可野外準備12秒，出發加成延長30秒',prepare=12),
+    '神速奔襲':OrderTrait('本隊突擊可野外準備，準備縮短至14秒',prepare=14),
+    '錦帆突襲':OrderTrait('本隊可野外準備突擊，準備只需22秒',prepare=22),
+    '白衣渡江':OrderTrait('埋伏隱蔽只需1秒，暴露後8秒內仍可近戰伏擊',hide=1,exposure=8),
+    '蜀中伏將':OrderTrait('隱藏準備1秒，埋伏成功率最多加16個百分點',hide=1,ambush=16),
+    '伏擊追襲':OrderTrait('設伏暴露後，近戰伏擊時限延至7秒',exposure=7),
+    '連營之計':OrderTrait('埋伏成功，目標周圍波及半徑多1.5格',spread=1500),
+    '陰平奇兵':OrderTrait('下坡被發現後，近戰奇襲時限延至10秒',downhill=10),
+    '奇兵破陣':OrderTrait('奇襲成功率最多加18個百分點，識破率不變',raid=18),
+    '奇襲破營':OrderTrait('奇襲敵據點守軍，混亂攻防降幅多7個百分點，最高40%',breach=7),
+    '鐵壁':OrderTrait('同據點友軍駐防時間累積加快100%，上限不變',store=100),
+    '臨危築壘':OrderTrait('同據點友軍駐防開始累積後10秒達到最高防禦',ramp=10),
+    '陳倉死守':OrderTrait('駐守己方據點，據點兵駐防上限多4個百分點',guards=4),
 }
 STANDARD_ORDER=OrderTrait()
 OFFICER_ORDERS={i:ORDER_TRAITS[t] for i,t in SIGNATURES.items() if t in ORDER_TRAITS}
@@ -150,20 +151,16 @@ def assault_duration(role):
 
 # Every name uses one execution path, either a passive or a single reaction.
 RING_SPECIAL=30
+SHENJIANG_SECONDS=0
 SOLDIER_EXPOSE=6
 SOLDIER_WEAKEN=6
+from san14 import DESCRIPTIONS as SAN14, AREA_NAMES, area_text
+from adviser_relief import STATUS_AURAS, status_text
 PASSIVES={
-    **dict.fromkeys(GOLD|{'疾走','長驅'},Rule()),
+    **dict.fromkeys(SAN14,Rule()),
     **dict.fromkeys(ORDER_TRAITS,Rule()),
-    '一身是膽':Rule(longdan=True), '短慮':Rule(suffer=30),
-    '洞察':Rule(unshaken=True), '膽力':Rule(relief=True),
-    '規律':Rule(discipline=True), '石兵':Rule(stone=True),
-    '天下無雙':Rule(), '八陣圖':Rule(), '殿軍':Rule(),
-    '眼力':Rule(), '王佐':Rule(),
-    '一心':Rule(ring_special=RING_SPECIAL), '妙算':Rule(soldier_expose=SOLDIER_EXPOSE),
-    '詭計':Rule(soldier_weaken=SOLDIER_WEAKEN), '詐謀':Rule(),
-    '發明':Rule(seconds=2), '連環策':Rule(seconds=4),
-    '狼顧':Rule(seconds=3), '消火':Rule(events=(('fire','ward',35),)),
+    '一身是膽':Rule(longdan=True), '洞察':Rule(unshaken=True), '石兵':Rule(stone=True),
+    '天下無雙':Rule(), '八陣圖':Rule(), '連環策':Rule(seconds=4), '狼顧':Rule(seconds=4),
 }
 RULES={t:Rule() for t in ACTIONS} | PASSIVES
 UNIQUE=set(SIGNATURES.values())
@@ -185,7 +182,7 @@ def profile(role):
 CONDITIONS={
     'duel':'雙方互攻','many':'附近友將≥2人','hurt':'自身半血以下','weaker':'敵將勇較低',
     'smarter':'己智高於敵智','leading':'率至少一名具名部將','outpost':'駐守己方據點',
-    'flank':'敵將正在攻擊他隊','range':'距離達射程六成','river':'水域戰役',
+    'flank':'敵將正在攻擊他隊','range':'距離達射程六成','river':'水中、岸邊1格內或船上',
     'field':'據點外','early':'開戰後首60秒','late':'開戰滿兩分鐘','few':'附近敵兵較多',
     'other':'敵將魅較低','siege':'敵將在其據點內','rallied':'鬥志正常且兵力≥八成','sub':'隸屬其他主將',
     'strong':'己方兵數至少兩倍','lowfoe':'敵將鬥志低於2','ready':'本隊兵力≥八成',
@@ -203,60 +200,31 @@ def resolve(role,active):
     return Rule(**{k:v for k,v in attrs.items() if k in Rule.__dataclass_fields__})
 
 INTRINSIC={
- '詭計':f'2.65格內最近三支敵軍的士兵攻擊傷害−{SOLDIER_WEAKEN}%，同類取最高',
- '詐謀':'每戰首次接戰，2.65格內依雙方智混亂1～8秒，敵智100限1秒',
- '一心':f'受圍時自身特殊技機率相對提高{RING_SPECIAL}%',
- '妙算':f'與敵將接戰時，附近最近三支敵軍士兵防禦−{SOLDIER_EXPOSE}%',
- '天下無雙':f'普攻+{UNRIVALLED[16][0]:.0%}減{UNRIVALLED[16][1]:.0%}擋+{UNRIVALLED_BLOCK:.0%}第2、3將各+{UNRIVALLED_STEP:.0%}/{UNRIVALLED_GUARD_STEP:.0%}/{UNRIVALLED_BLOCK_STEP:.0%}',
- '伏龍':'必識破、視野揭伏。本隊及近兩隊、駐點守軍遠程攻擊與頻率+10%',
- '眼力':'部隊視距與全向警戒距離為三倍',
- '王佐':'全軍具名武將回血上限由80%提高至95%，不疊加',
- '八陣圖':'守己方據點接戰2秒，石兵必成且延長2秒',
- '殿軍':'本隊及最近三支撤退友軍免除撤退減防',
- '洞察':'本隊免疫混亂，駐守己方據點時守軍同享',
- '火神':'本隊免受敵軍火計傷害，駐守己方據點時守軍同享',
- '鳳雛':'近兩敵隊伏襲、石兵成功率×0.6，攻城特技半徑+0.4格',
- '虛實':'近三敵隊新受混亂時間+30%',
- '神眼':'最近兩支其他友軍新受混亂時間減半',
- '脫兔':'撤退時全隊移速合計+60%',
- '飛將':'突擊期間全隊移速合計+50%',
- '疾走':'平時未接戰全隊移速+12%，不與撤退或突擊疊加',
- '長驅':'突擊出發滿10秒後全隊移速合計+40%',
- '任才':'本隊士兵各取主將及近兩友將最高統、智',
- '神威':'本隊騎兵攻頻+14%，交戰時近兩敵將無雙率減6點',
- '神將':'近三友將神速、強襲、齊射發動率相對提高25%，延長5秒（可破上限）',
- '鬥將':'遭兩名以上敵將近攻，無雙率+12點、無雙延長1秒',
- '矍鑠':'累計每接戰10秒，無雙率+1點、威力+3%，最多十層',
- '奸雄':'近三友將無雙首判1秒、之後每8秒判定，特殊技延長2秒（有上限）',
- '梟雄':'最近交戰敵將無雙縮短1秒，自身無雙延長1秒',
- '神機':'近兩敵將首次判定推遲2秒，特殊技縮短2秒，最短3秒',
- '黃天':'接戰每10秒為附近最傷友將含自身回2%，計入一般療額',
- '規律':'己方據點內就近友軍免疫混亂',
- '石兵':'守己方據點機率使敵軍短暫混亂',
- '膽力':'受圍每5秒回1%，每戰上限10%',
- '短慮':'受混亂時間+30%，任部將時主將受影響一半',
- '消火':'守己方據點時，駐軍受火計傷害−35%',
- '一身是膽':'體力低於40%每秒回0.2%，獨立上限15%',
+ '天下無雙':(f'普攻+{UNRIVALLED[16][0]:.0%}減{UNRIVALLED[16][1]:.0%}擋+{UNRIVALLED_BLOCK:.0%}。'
+           f'2、3將各+{100*UNRIVALLED_STEP:g}/{100*UNRIVALLED_GUARD_STEP:g}/{100*UNRIVALLED_BLOCK_STEP:g}%，攔截需兵+{UNRIVALLED_BREAK:.0%}'),
+ '一身是膽':'體力低於40%每秒回0.2%，獨立上限20%',
 }
 def description(label,*,native_fire=False,role=None):
-    if label=='優柔' and role==36:return '官渡208任主將時軍令、策略點回復為60%，轉敵24秒內下次特技少1秒'
+    if label in AREA_NAMES:return area_text(label,role)
+    if label in STATUS_AURAS:return status_text(label,role)
+    if label in ('黃天','血路','鐵壁','臨危築壘'):
+        from trait_range import tier_limit
+        cap=tier_limit(role) if role is not None else None
+        if label=='黃天':return f'每10秒治療最近{cap or "1–3"}支其他友隊最傷武將各2%，計一般療額'
+        if label=='血路':return f'最近{cap or "1–3"}支其他撤退友隊行軍時防禦×1.2'
+        scope=f'同據點本隊及最近{min(2,cap) if cap else "1–2"}支友隊（含守軍）'
+        return scope+ORDER_TRAITS[label].text.removeprefix('同據點友軍')
+    if label in SAN14:return SAN14[label]
     if label=='魏武之略':
-        return f'本兵攻+{WEIWU_OWN}%無雙+10點，近兩隊將兵攻+3%無雙+2點'
+        return f'兵攻/無雙+{WEIWU_OWN}%/{WEIWU_MUSOU}點，近兩隊+3%/2點，施技25秒副將早休5秒'
     if label=='八陣圖':
-        return '近三將特技率+30%，本隊及近兩隊免混亂、特技傷害減半'
-    if label=='狼顧':return '自身特殊技延長3秒。總大將未接戰時壓制附近交戰敵將特技率'
-    if label=='連環策':return '本隊近兵分擔權重+36%，士兵實扣體力。自身特殊技延長4秒'
+        return '近三將特技率+40%，本隊及近兩隊免混亂、特技傷害減半'
+    if label=='狼顧':return '自身特殊技延長4秒。總大將未接戰時壓制附近交戰敵將特技率'
+    if label=='連環策':return '本隊近兵分擔權重+50%，士兵實扣體力。自身特殊技延長4秒'
     if label=='赤壁烽火':
-        return '特技擊兵後30秒內，友將下次突襲失機轉為成功'
+        return '特技擊兵後45秒內，友將下次突襲失機轉為成功'
     if label=='王佐之才':
         return f'任主將時本隊士兵統取統、魅較高值。近兩隊友軍混亂縮短{ACTIONS[label].amount}秒'
-    if label=='護衛':
-        from damage_share import GUARD_DISCOUNT
-        return f'替將承傷減{GUARD_DISCOUNT:.0%}。敵將蓄無雙時，最傷友將12秒內無雙減傷25%'
-    if label=='仁德之主':
-        from balance import RENDE_SOLO,RENDE_ALLY,escort_multiplier
-        solo,ally=(escort_multiplier(14 if role is None else role,r) for r in (RENDE_SOLO,RENDE_ALLY))
-        return f'近兵分擔權重最高×{solo:.2f}，友將在旁×{ally:.2f}。最近混亂友軍提早{ACTIONS[label].amount}秒恢復'
     if label in ORDER_TRAITS:return ORDER_TRAITS[label].text
     if label in INTRINSIC:return INTRINSIC[label]
     if label in PASSIVES:return f'自身特殊技延長{PASSIVES[label].seconds}秒'

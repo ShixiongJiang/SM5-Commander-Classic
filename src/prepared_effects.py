@@ -73,8 +73,7 @@ class PreparedEffects:
         # must not gain 神將 just because the officer normally uses 神速.
         rule,traits=setup.rule,setup.traits
         seconds,scale,budget=trap_stats(intelligence,kind,extension=setup.extension,kindle='火攻' in traits)
-        siege=4 if '鳳雛' in traits and d.slot in tactics.station else 0
-        extra=max(siege,setup.reach)*100
+        extra=setup.reach*100
         spread=setup.spread
         end=frame+seconds*FPS
         row=dict(kind=kind,skill=skill,owner=q.owner,role=q.role,team=q.team,

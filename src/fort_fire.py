@@ -4,7 +4,6 @@ from math import floor
 from struct import unpack_from
 from personality import TIER
 from skills import FIRE, SPECIAL, FPS, BASE_FIRE_CAP as CAP
-from specialties import ARRAY_WARD
 
 @dataclass
 class Burn:
@@ -20,7 +19,7 @@ class Burn:
 
     def limit(self,key,maximum,before,after,squad=None,reserve=False,ward=0):
         # 火神 cancels a verified tick. No HP or burn budget is spent.
-        if ward==100:return before
+        if ward>=100:return before
         # Store fractions so a streamed character or a stat change cannot
         # refill a budget. The distant aggregate inherits the most exposed
         # soldier's usage. An officer never shares a soldier budget.
@@ -29,7 +28,9 @@ class Burn:
             used=max(used,self.spent.get(('seen' if reserve else 'remote',squad),0.))
         # Count protected damage against the same per-ignition allowance.
         # Reducing only each tick would let a long fire consume the full cap.
-        fraction=1.-max(0,min(ARRAY_WARD,ward))/100.
+        # fire_ward already chooses the strongest legal effect. 消火 can
+        # exceed 八陣圖, but only on its selected formations.
+        fraction=1.-max(0,ward)/100.
         room=max(0.,(self.cap/100-used)*maximum)*fraction
         room=min(room,(before-after)*fraction)
         if reserve:room=floor(room+1e-6)

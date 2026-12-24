@@ -2,7 +2,7 @@
 from collections import Counter
 from math import dist
 from campaign import ROLES
-from command_points import FPS, UNIT
+from command_points import FPS, UNIT, order_cost
 from orders import Bridge, Offline, army, bases_for
 from factions import opponents_of, hostile_army, enemies_bases
 from retreat_route import cell, gate_key, retreat_path as path, start_route, with_walls
@@ -16,6 +16,7 @@ from battle_forecast import Front, Charges
 from stratagems import reachable
 from vision import officer_contact
 import commander_rescue
+import last_pursuit
 
 RECON_INTERVAL = 20*FPS
 RETREAT_HP = 320  # thousandths, same threshold as the original F7 controller
@@ -78,6 +79,7 @@ class Offensive:
         self.native = {}
         self.used = set()
         self.probes = {}
+        self.pursuit_job = None
         self.probe_job = None
         self.probe_after = 0
         self.failed_probes = {}
@@ -110,6 +112,7 @@ class Offensive:
         if not self.pending or self.pending[0] is not job:return
         _, kind, target = self.pending
         self.pending = None
+        if job is self.pursuit_job:last_pursuit.sent(c, self, job)
         i, role, f = job[0], job[6], c.frame
         self.charges.sent(c, i, kind)
         if kind == '突擊準備':
@@ -127,7 +130,7 @@ class Offensive:
                 self.advancing[i] = (role, kind, target, f)
             if i in self.staged:self.used.add(i)
         c.deployment[i] = (target, f + (18 if kind == '移動' else 45)*FPS)
-        c.trace_order(i, f'電腦軍令 -1 {kind} {target}')
+        c.trace_order(i, f'電腦軍令 -{order_cost(kind):g} {kind} {target}')
 
     def valid(self, c, job):
         if not self.pending or self.pending[0] is not job:return True
@@ -136,12 +139,13 @@ class Offensive:
         if story_locked(c,i):return False
         if i not in army(self.side) or c.side(i) != self.side or not opponents_of(c.b, self.side):return False
         retreat = self.pending[1] == '撤退'
-        if not retreat and i == reserved_adviser(c, self.side):return False
+        if not retreat and i == reserved_adviser(c, self.side) and job is not self.pursuit_job:return False
         if self.pending[1] == '敵將':
             # A fresh paid attack is conditional until dispatch. Once sent,
             # an explicit pursuit keeps following the named retreating unit.
             if isinstance(c.b,Bridge):c.refresh_sight()
             if officer_contact(c,self.pending[2],self.side) is None:return False
+            if job is self.pursuit_job:return last_pursuit.valid(c, self, job)
         if self.pending[1] in ('突擊準備', '突擊') and not self.charges.valid(c,i):return False
         if job is self.probe_job:
             # The target was public terrain. Recheck actual gates and ownership
@@ -185,6 +189,8 @@ class Offensive:
         if gates is None:return None
         start = cell(pos)
         safe = held.intersection(c.retreat_sites(self.side))
+        castle = getattr(c.b, 'fan_defense', None)
+        if castle:safe = {j for j in safe if castle.permits(c.b,i,'撤退',j)}
         if sc.index == 208 and self.side == 1 and current == 1 and 1 in safe:return None
         choices = refuge_choices(c,self.side,pos,safe-{current},self.supply_sites)
         # Do not buy the same failed approach again after the recovery
@@ -274,7 +280,7 @@ class Offensive:
         # Protect outstanding launch costs from discretionary spending.
         if self.saving_retreat(c):return True
         if not self.preparing:return False
-        return c.points.available(self.side) < (1 + self.charges.cost() + int(self.reserve_retreat))*UNIT
+        return not c.points.can(self.side,cost=1 + self.charges.cost() + int(self.reserve_retreat))
 
     def recon(self,c,eligible,held):
         # With no enemy base or sight contact, scout publicly known locations.
@@ -311,6 +317,7 @@ class Offensive:
         human = players(b) if hasattr(b, 'read') else None
         if human is None:return
         done = self.events(c, f)
+        if last_pursuit.pursue(c, self, rows, stop):return
         held = bases_for(b, self.side) - enemies_bases(b, self.side)
         goals = {j for j in sc.forts if c.assault_site(j, self.side)}
         busy = set(stop) | set(c.manual) | set(c.relief) | set(c.targets)
@@ -375,8 +382,10 @@ class Offensive:
                     or c.story and (i in c.story.actors or f < c.story.assigned.get(i, (None, 0))[1])):
                 continue
             r = c.posture(i)
-            if (not r.get('general') or u['fight'] or r['combat'] or u['hp'] < 480
-                    or r['surge_end'] > f or i in c.assaults):continue
+            if not r.get('general'):continue
+            if u['fight'] or r['combat']:
+                continue
+            if u['hp'] < 480 or r['surge_end'] > f or i in c.assaults:continue
             start = b.units[i]
             if i in self.staged:
                 stage, event, j = self.staged[i]
@@ -399,6 +408,8 @@ class Offensive:
                         - 12*int(retake.get(j,0)>f))
             if can_stage and not c.prepare_block(i):candidates.append(i)
             ordinary = goals - {self.charges.site}
+            castle = getattr(b, 'fan_defense', None)
+            if castle:ordinary = {j for j in ordinary if castle.permits(b,i,'攻城',j)}
             if not ordinary:continue
             j = min(ordinary, key=lambda z:(cost(z), z))
             effort = cost(j)

@@ -16,6 +16,7 @@ class BattleBanner:
     def display(self,ctrl,viewer):
         b=ctrl.b
         feed=ctrl.order_feed
+        feed.discard_departed(ctrl)
         if not feed.pending:
             self.hide()
             return

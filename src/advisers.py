@@ -1,5 +1,8 @@
 """Battle appointments and independent, formation-aware strategy clocks."""
+from struct import unpack_from
+
 from factions import three_way
+from army_morale import defeated
 from campaign import ROLES, name
 import strategy_points as planning
 from command_points import guandu_income_side
@@ -77,7 +80,7 @@ class AdviserClock:
             role = scene.roster[i][12] if i is not None else None
             zhi = min(100,max(1,ROLES[role][4])) if role is not None else 0
             self.report[str(side)] = dict(planning.report(0,zhi,active=False,guandu_slow=side==slow_side),
-                                          chief=chief,owner=i,role=role,contributors=[],
+                                          chief=chief,owner=i,role=role,defeated=False,contributors=[],
                                           reason='未出陣' if role is not None else '無軍師')
             # Sort once per battle. Reserves qualify only after spawning. Ignore
             # subordinate fragments and any mirror of the appointed officer.
@@ -102,11 +105,47 @@ class AdviserClock:
                     # modifier, so scale only the next interval's rate.
                     if row['guandu_slow'] and not old.get('guandu_slow'):
                         weight = planning.guandu_growth(weight)
+                    row['defeated'] = old.get('defeated') is True and old.get('chief')==row['chief']
                     row.update(frames=total,income=income,weight=weight,
                                rate=weight/(planning.SCALE*planning.UNIT))
         self.last = frame
 
-    def step(self,frame,postures,unavailable=(),*,withdrawing=(),controlled=(),affiliations=None):
+    def _defeated(self,row,side,roster):
+        # Same confirmed rout as action_hp. Script locks, off-camera absence,
+        # retreat (8), a player replacement and a recycled slot are not defeats.
+        # Preserve confirmation until the appointed officer actually returns.
+        i = row['owner']
+        off = 0x2b8+248*i
+        if roster and len(roster)>=off+72:
+            slot,team,model,initial,flags = unpack_from('<I4xIII16xI',roster,off+32)
+            if (slot==i and team==side and initial!=465
+                    and self.scene.aliases.get(model,model)==row['role']):
+                if defeated(flags):return True
+                if flags and not flags&7:return False
+        return row['defeated']
+
+    def tactic_zhi(self, roster=None):
+        """Resolve before this frame's rolls, without advancing strategy income."""
+        result = {}
+        for side, (chief, officer) in self.pairs.items():
+            row = self.report[str(side)]
+            if officer is not None and not self._defeated(row, side, roster):
+                result[side] = row['zhi']
+                continue
+            if chief is None:
+                continue
+            role = self.scene.roster[chief][12]
+            off = 0x2b8 + 248 * chief
+            if roster and len(roster) >= off + 72:
+                slot, team, model, initial = unpack_from('<I4xIII', roster, off + 32)
+                actual = self.scene.aliases.get(model, model)
+                if slot == chief and team == side and initial != 465 and actual in ROLES:
+                    role = actual
+            if role in ROLES:
+                result[side] = min(100, max(1, ROLES[role][4]))
+        return result
+
+    def step(self,frame,postures,unavailable=(),*,withdrawing=(),controlled=(),affiliations=None,roster=None):
         if self.last is not None and frame<self.last:return self.report
         delta = frame-self.last if self.last is not None else 0
         blocked = set(unavailable).union(withdrawing,controlled)
@@ -129,8 +168,12 @@ class AdviserClock:
             i = row['owner']
             unit = postures.get(i)
             combat = False
+            if i is not None:
+                row['defeated'] = self._defeated(row,side,roster)
             if i is None:
                 reason = '無軍師'
+            elif row['defeated']:
+                reason = '軍師敗退'
             elif not live(i,side,row['role']):
                 reason = '未在場'
             elif i in controlled:
@@ -144,14 +187,19 @@ class AdviserClock:
                                               for child,parent in getattr(self.scene,'linked',{}).items())
                 reason = '交戰中' if combat else ''
             slots,others,seen = [],[],set()
+            extra={}
             for j,role,zhi in self.staff[side]:
                 if j in blocked or role in seen or not live(j,side,role):continue
                 slots.append(j)
                 others.append(zhi)
                 seen.add(role)
+                if planning.extra_staff(role,zhi):extra[j]=zhi
             active = not reason or combat
-            weight = planning.weight(row['zhi'],combat,others,active,guandu_slow=row['guandu_slow'])
-            row.update(eligible=active,reason=reason,combat=combat,contributors=slots,others=others,
+            if (active and i not in getattr(self.scene,'linked',{})
+                    and planning.extra_staff(row['role'],row['zhi'])):
+                extra[i]=row['zhi']
+            weight = planning.weight(row['zhi'],combat,[*others,*extra.values()],active,guandu_slow=row['guandu_slow'])
+            row.update(eligible=active,reason=reason,combat=combat,contributors=slots,others=others,extra_staff=extra,
                        weight=weight,rate=weight/(planning.SCALE*planning.UNIT))
         self.last = frame
         return self.report

@@ -2,9 +2,10 @@
 from math import dist
 
 from balance import ratings
+from adviser_tactics import controller_zhi
 from command_points import UNIT
 from orders import Offline,army,bases_for
-from stratagems import COSTS,PREPARATIONS,FPS,RANGE,odds,reachable,valid_point
+from stratagems import COSTS,KINDS,PREPARATIONS,FPS,RANGE,odds,reachable,valid_point
 from strategy_orders import targets
 from vision import officer_contact
 from story_ai import reserved_adviser
@@ -28,6 +29,21 @@ def diversion(scene,origin,danger,gates,held):
         if reachable(scene,origin,p,gates,held):return p
 
 
+def forecast(kind, base, adviser_zhi=None, officers=(None,None)):
+    """Expected control seconds using visible officers, without hidden auras."""
+    from adviser_relief import personal_tactic, personal_immunity
+    from adviser_tactics import adjusted
+    from personality import LABELS
+    src, dst = (LABELS.get(role, ()) for role in officers)
+    probability, duration = base
+    if personal_immunity(dst,kind):
+        return 0.
+    probability = personal_tactic(src,kind,probability)
+    if adviser_zhi is not None:
+        probability = adjusted(probability, *adviser_zhi, guaranteed='伏龍' in src)
+    return probability*.01*duration
+
+
 def visible_chiefs(c,human,side=1):
     seen={}
     for j in hostile_army(c.b,side):
@@ -47,7 +63,7 @@ def approach(c,commander,seen):
 
 
 def safe_setup(c,point,site,kind,seen,tracks,stock,priority):
-    """Spend two points only if an approach can still be trapped in time."""
+    """Prepare for a timely entry or cover a key base with spare points."""
     from strategy_traps import PREP_TIME,ROCK_REACH
     from battle_forecast import MARCH_SPEED
     # Approximate entry distance. A visible enemy already crossing the
@@ -106,7 +122,7 @@ def prepare(c,commander,rows,stop,human,side,seen,available):
         if any(dist(p,point)<4.5 for p in nearby):continue
         rear=min((dist(point,sc.forts[j]) for j in enemy if j in sc.forts),default=96.)
         # Don't drain the wallet on speculative traps far from the front.
-        if not nearby and available<3 and rear>18.:continue
+        if not nearby and available<min(COSTS[k] for k in PREPARATIONS)+1 and rear>18.:continue
         zhi=ratings(row['role'])[2]
         for kind in PREPARATIONS:
             if COSTS[kind]>available or state.get(kind)!='':continue
@@ -117,10 +133,10 @@ def prepare(c,commander,rows,stop,human,side,seen,available):
                 # Prefer a sighted approach in the actual lower regions.
                 relevant=[p for p in nearby if 0<=p[0]<96 and 0<=p[1]<96
                           and sc.grid[int(p[1])*96+int(p[0])] in feet]
-                if not relevant and (available<3 or rear>25.):continue
+                if not relevant and (available<COSTS[kind]+1 or rear>25.):continue
             else:
                 relevant=nearby
-                if not relevant and not owned and (available<3 or rear>18.):continue
+                if not relevant and not owned and (available<COSTS[kind]+1 or rear>18.):continue
             key=owned and (site in commander.objectives or commander.sizes[site][1]>=180 or available>=4 and rear<=18.)
             if not safe_setup(c,point,site,kind,seen,tracks,available,key):continue
             if not c.strategy_allowed(side,i,kind,automatic=side!=0):continue
@@ -147,6 +163,7 @@ def choose(c,commander,rows,stop,human,side=1):
     guards=[(q.team,(q.x,q.z)) for enemy in opponents_of(b,side) for q in c.sight.sides[enemy]
             if q.owner-60 in held and c.sight.spotted(enemy,(q.x,q.z),q.y,observer_side=side)]
     choices=[]
+    staff={a:controller_zhi(c,a) for a in (side,*opponents_of(b,side))}
     adviser=reserved_adviser(c,side)
     leaders={k:b.units[k] for k in getattr(c,'advisers',{}).get(side,())
              if k in b.units and k in army(side)}
@@ -165,10 +182,11 @@ def choose(c,commander,rows,stop,human,side=1):
             gap=dist(origin,p)
             if gap>RANGE:continue
             intel=ratings(b.roles[j])[2]
-            chance,seconds=odds(zhi,intel)
-            # Expected seconds of control, including a failed roll.
-            value=chance*.01*seconds
-            if value<4.:continue
+            victim_side=native_side(j)
+            base=odds(zhi,intel)
+            pair=staff[side],staff.get(victim_side)
+            values={kind:forecast(kind,base,pair,(row['role'],b.roles[j])) for kind in KINDS}
+            if max(values.values())<4.:continue
             enemy=c.posture(j)
             threat=1.+min(100,enemy.get('soldiers',0))/200.
             if enemy.get('surge_end',0)>c.frame:threat+=.5
@@ -176,26 +194,25 @@ def choose(c,commander,rows,stop,human,side=1):
             here=scene.base_at(1000*origin[0],1000*origin[1])
             defending=site in ours or here in ours and gap<=3.
             contact=gap<=1.6 or row.get('fight') or enemy.get('combat')
-            victim_side=native_side(j)
             friends=[point for k,point in seen.items() if k!=j and k in army(victim_side) and dist(point,p)<=2.65]
             nearby=friends+[point for team,point in guards if team==victim_side and dist(point,p)<=2.65]
-            score=value*threat
+            score=threat
             danger_to_staff=any(dist(p,pt)<=2.65 for pt in leaders.values())
             if danger_to_staff:score*=1.4
             if not (defending or contact or danger_to_staff or enemy.get('surge_end',0)>c.frame
                     or site in held or nearby or available>=3):continue
-            if nearby:
+            if nearby and values['離間']>=4.:
                 # A tight enemy formation can hurt itself immediately.
                 closest=min(dist(p,q) for q in nearby)
-                choices.append((score*(1.9-.18*closest),i,j,'離間',None))
-            if defending or enemy.get('surge_end',0)>c.frame or row['hp']<550 and contact:
+                choices.append((values['離間']*score*(1.9-.18*closest),i,j,'離間',None))
+            if values['偽報']>=4. and (defending or enemy.get('surge_end',0)>c.frame or row['hp']<550 and contact):
                 # Pull an attacker off our position or away from an exposed officer.
                 danger=origin
                 if site in ours:
                     x,z=scene.forts[site]
                     danger=(x+.5,z+.5)
-                choices.append((score*(1.55 if defending else 1.35),i,j,'偽報',danger))
-            if i!=adviser and row['hp']>=550 and gap>1.1 and not nearby:
+                choices.append((values['偽報']*score*(1.55 if defending else 1.35),i,j,'偽報',danger))
+            if values['挑釁']>=4. and i!=adviser and row['hp']>=550 and gap>1.1 and not nearby:
                 # A healthy frontline officer can draw an isolated opponent.
                 support=sum(k!=i and k in army(side) and k in b.units and dist(b.units[k],origin)<2.65 for k in rows)
                 strength=(brave+lead)/200.+.2*min(2,support)
@@ -204,7 +221,7 @@ def choose(c,commander,rows,stop,human,side=1):
                 if not support and (row['hp']<700 or
                         c.posture(i).get('soldiers',0)+20<enemy.get('soldiers',0)):continue
                 if contact or site in held or strength>=.75:
-                    choices.append((score*strength,i,j,'挑釁',None))
+                    choices.append((values['挑釁']*score*strength,i,j,'挑釁',None))
     # If the best target is worth saving for, keep the points. A comparable
     # affordable cast is useful immediately, particularly to repel an assault.
     # Reevaluate on every decision rather than reserving for a vanished target.

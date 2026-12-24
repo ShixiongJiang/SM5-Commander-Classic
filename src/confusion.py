@@ -5,11 +5,11 @@ import json
 import secrets
 from balance import ratings,is_general,SUPPORT_RADIUS,SUPPORT_HEIGHT,BASELINE
 from campaign import HERE
-from vision import Vision,clear_path,gate_limit
-from specialties import contact
+from vision import Vision
 from skills import Tactics,roll
 from personality import LABELS,order_trait
-from gold_status import success_factor
+from adviser_relief import field as status_field
+from adviser_tactics import adjusted, contest
 from stone import Stones
 from downhill import Downhill
 
@@ -112,13 +112,16 @@ def send_signal(token,frame,owner,role,target,target_role,kind,*contact):
     tmp.replace(SIGNALS)
 
 class Confusion:
+    # Legacy benchmark readers still count opening stuns. 詐謀 is now a
+    # siege attack penalty, so this collection is permanently empty.
+    deceived=frozenset()
+
     def __init__(self):
         self.token=secrets.token_hex(12)
         self.active={}
         self.inherited={}
         self.seen=set()
         self.used_cover={}
-        self.deceived={}
         self.arrived=None
         self.waiting={}
         self.script_contacts={}
@@ -129,6 +132,7 @@ class Confusion:
         self.surprise=None
         self.struck=set()
         self.tactics=None
+        self.adviser_zhi=None
         self.stones=Stones()
         self.downhill=Downhill()
     def apply(self,frame,src,dst,kind,warned_escorts=()):
@@ -171,57 +175,6 @@ class Confusion:
             if effect.end>frame+limit:effect=replace(effect,end=frame+limit)
         if old and old.end>=effect.end and old.reduction==effect.reduction:return
         self.active[dst.owner]=effect
-    def first_deception(self,frame,scene,targets,escorts,pending,gates):
-        t=self.tactics
-        holders=[q for q in t.generals if '詐謀' in LABELS.get(q.role,())
-                 and (q.team,q.role) not in self.deceived and q.slot in t.battle.active
-                 and q.owner not in pending]
-        if not holders:return
-        grid=getattr(scene,'grid',None)
-        def clear(a,b):
-            if not grid:return True
-            p=(a.x/1000,a.z/1000)
-            r=(b.x/1000,b.z/1000)
-            return (gate_limit(grid,gates,p,r)==1. and
-                    clear_path(grid,*p,*r,hypot(p[0]-r[0],p[1]-r[1])))
-        # A live attack link in either direction is required. A primary
-        # can engage through a nearby detachment, a deputy only in person.
-        squads={a.slot:a for a in t.groups.values()}
-        blocked=t.inactive|pending
-        contacts=set()
-        owners={q.owner for q in holders}
-        for a in squads.values():
-            b=squads.get(a.target)
-            if not b or (a.owner not in owners and b.owner not in owners):continue
-            if a.owner in blocked or (b.owner in blocked and b.owner not in t.withdrawing):continue
-            if not contact(a,b) or not clear(a,b):continue
-            contacts.update((a.slot,b.slot))
-        if not contacts:return
-        # Resolve simultaneous openers from one snapshot. Only the longest
-        # eligible effect spends a target's single-use rally or stabilization.
-        best={}
-        for src in holders:
-            if src.slot not in contacts and (src.sub or not any(
-                    a.sub and a.owner==src.owner and a.team==src.team and nearby(src,a)
-                    for a in map(squads.get,contacts))):continue
-            key=src.team,src.role
-            if key in self.deceived:continue
-            self.deceived[key]=frame
-            victims={i:d for i,d in targets.items() if d.team==1-src.team and d.count
-                     and i not in pending and (i not in t.inactive or i in t.withdrawing)
-                     and nearby(src,d) and clear(src,d)}
-            for i,dst in victims.items():
-                if escorts.get(i) in victims:continue
-                e=self.evaluate(t,frame,src,dst,'詐謀')
-                if not e:continue
-                rank=e.end,-src.slot
-                if i not in best or rank>best[i][0]:best[i]=(rank,src,dst,e)
-        for i,(_,src,dst,e) in best.items():
-            self.commit(t,src,dst,e)
-            if i in self.active:
-                self.struck.add(i)
-                pending.add(i)
-        pending.update(i for i,j in escorts.items() if j in self.active)
     @property
     def recognition(self):
         if self.surprise and self.surprise['outcome']=='識破':return self.surprise
@@ -258,34 +211,38 @@ class Confusion:
         reader=self.fort_reader(site,dst,inactive) if fort else self.best_reader(dst,across,leaders,inactive)
         attack=ratings(src.role)[1 if raid else 2]
         defense=(resolve_score(reader.role) if fort else ratings(reader.role)[2]) if reader else 0
-        # 伏龍 only guarantees a defensive read. Attacks still resolve
-        # through the ordinary contest and immunity checks.
+        status=status_field(self.tactics or Tactics(None,leaders,paused=inactive,stunned=self.active))
         read_gain=0.
-        if reader and '伏龍' in LABELS.get(reader.role,()):
-            success,recognition=0.,100.
+        if status.guaranteed(src):
+            success,recognition=100.,0.
         else:
             success,recognition=surprise_chances(attack,defense)
             if reader and kind in ('埋伏','奇襲'):
-                # Move a fixed share into 識破 while preserving the ratio of
-                # successful attacks to ordinary failures among unread attacks.
+                # A reader converts a share of unread attempts to warnings.
                 read_gain=min(100.-recognition,order_trait(reader.role).recognition)
                 if read_gain:
                     success*=1.-read_gain/(100.-recognition)
                     recognition+=read_gain
         rule=order_trait(src.role)
-        # Reassign only a portion of ordinary failure. Never steal a warning,
-        # bypass 伏龍 or roll a second time against clustered defenders.
+        # Reassign only ordinary failure, preserving a single draw for the splash.
         gain=min(max(0.,100.-recognition-success),rule.ambush if kind=='埋伏' else rule.raid)
         # 鳳雛 transfers a relative share of success to ordinary failure.
         # The defender's recognition probability and single roll stay intact.
-        counter=success_factor(self.tactics or Tactics(None,leaders,paused=inactive,stunned=self.active),src)
+        counter=1. if status.guaranteed(src) else status.chance(src)
         success=(success+gain)*counter
         gain*=counter
+        # One army adjustment per contest. 識破 retains its own band on the
+        # same roll and secondary victims never supply a second bonus.
+        base=success
+        source_zhi,target_zhi=contest(getattr(self.tactics,'scene',None),src,dst,
+                                      getattr(self.tactics,'affiliations',None),self.adviser_zhi)
+        success=adjusted(base,source_zhi,target_zhi,ceiling=100.-recognition,
+                         guaranteed=status.guaranteed(src))
         # A single draw covers all formations and both sides of the contest.
         # Without a reader only the attacker's execution can fail.
         draw=roll((self.token,'識破',kind,src.role,dst.owner),dst.team,src.owner,frame)
         recognized=recognition==100. or draw<recognition
-        outcome='識破' if recognized else '成功' if draw>=100.-success else '失機'
+        outcome='識破' if recognized else '成功' if success and draw>=100.-success else '失機'
         if outcome=='失機' and self.tactics and self.tactics.reaction(src,'seize',True):
             outcome='成功'
         self.surprise=dict(frame=frame,end=frame+4*FPS,kind=kind,outcome=outcome,downhill=direct is not None,
@@ -293,6 +250,7 @@ class Confusion:
                            role=reader.role if recognized else src.role,source=src.role,
                            reader=reader.role if reader else None,attack=attack,defense=defense,
                            site=site,owner=source,target=target,
+                           adviser_pp=round(success-base,3),source_zhi=source_zhi,target_zhi=target_zhi,
                            success_pct=round(success,2),recognition_pct=round(recognition,2),
                            protected=[],confused=[],trait_gain=round(gain,2),read_gain=read_gain)
         if outcome=='失機':return
@@ -326,13 +284,6 @@ class Confusion:
                 protected={i for i,q in leaders.items() if q.team==reader.team and i not in withdrawing
                            and (i in struck or escorts.get(i) in struck)
                            and nearby(reader,q,extra) and across(reader,q)}
-            if not fort and '伏龍' in LABELS.get(reader.role,()):
-                # The guaranteed warning cannot turn 八陣圖 into immunity
-                # for an entire army. Keep the reader and two formations.
-                from trait_range import first
-                targets=[leaders[i] for i in protected if i!=reader.owner]
-                chosen={a.owner for a in first(reader,targets,count=2)}
-                protected.intersection_update(chosen|{reader.owner})
             protected.update(i for i,parent in escorts.items() if parent in protected and i in leaders and i not in withdrawing)
             self.surprise['protected']=sorted(protected)
         for i,q in struck.items():
@@ -361,11 +312,12 @@ class Confusion:
                 self.stamp=stamp
         except (OSError,ValueError,KeyError,TypeError):return ()
         return self.queue if isinstance(self.queue,list) else ()
-    def step(self,frame,scene,leaders,orders=(),groups=None,tactics=None,retreat=(),gates=None,*,withdrawing=None):
+    def step(self,frame,scene,leaders,orders=(),groups=None,tactics=None,retreat=(),gates=None,*,withdrawing=None,adviser_zhi=None):
         if self.last is not None and frame<self.last:
             self.__init__()
             orders=()
         self.last=frame
+        self.adviser_zhi=adviser_zhi
         self.struck.clear()
         # A guard formation has a base owner but no orderable general. Track
         # it locally for contact and stun expiry, never as a named officer.
@@ -502,7 +454,6 @@ class Confusion:
                             direct=victims,site=self.downhill.forts.get(i))
         # Do not roll Stone again against the child of a disabled formation.
         pending=set(self.active)|{i for i,j in escorts.items() if j in self.active}
-        self.first_deception(frame,scene,leaders|guards,escorts,pending,gates)
         for q,d,end in self.stones.step(frame,self.tactics,leaders,pending,self.token,retreat):
             if self.tactics.reactions:self.tactics.reactions.signal(q,'stone')
             # Stone has its own timer. Use the actual caster, including a
@@ -528,13 +479,6 @@ class Confusion:
     def effects(self):
         return self.active | self.inherited if self.inherited else self.active
     def mark_plans(self,report,frame):
-        if self.deceived:
-            for row in report.values():
-                used=self.deceived.get((row['team'],row['role']))
-                if used is None:continue
-                row['deception_used']=True
-                if frame-used<2*FPS and not row.get('withdrawing'):
-                    row['triggered']=[*row.get('triggered',()),'詐謀']
         # A raid can hit multiple formations. Light the provider's row
         # until the last surviving target's actual confusion expires.
         active={}

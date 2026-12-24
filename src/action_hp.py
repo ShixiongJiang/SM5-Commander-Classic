@@ -4,6 +4,7 @@ from math import isfinite
 from struct import Struct
 
 from balance import is_general, is_officer
+from army_morale import defeated
 from rest import EPS, identity
 
 
@@ -82,7 +83,7 @@ def _confirmed(field, sg, p):
     if not p.sub:
         if aliases.get(model, model) != p.role:
             return False
-        if flags & 15 == 10:  # Same defeat transition as army_morale.
+        if defeated(flags):
             return True
     b = 0x5020 + 616 * p.slot
     if len(sg) <= b + 80:

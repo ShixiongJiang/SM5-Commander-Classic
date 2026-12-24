@@ -31,3 +31,9 @@ for r in OFFICERS.values():
             or (ranked and r['labels'][0]!=r['signature'])):
         raise ValueError('三國志14 武將設定有誤 '+r['name'])
 del raw
+
+# Preserve import provenance and validation above. Publish the same effective
+# ranked defaults to the game, editor, reserves and campaign exporter.
+from officer_identity import historical_defaults
+SOURCES=OFFICERS
+OFFICERS={i:historical_defaults(i,r) for i,r in SOURCES.items()}

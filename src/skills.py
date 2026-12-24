@@ -10,11 +10,11 @@ from balance import is_general,is_officer,local_numbers,ratings,soldier_count,NE
 from vision import gate_limit
 from woodland import forest_id
 from personality import LABELS,profile,resolve,TIER,Rule
-from specialties import Battlefield,ARRAY_WARD,grant,might
+from specialties import Battlefield,ARRAY_WARD,grant,might,fierce
 from gold_fire import fireproof
-from trait_range import first,within
+from trait_range import post_aid,within,formation_owner
 from character_actions import Reactions
-from gold_command import CommandTraits,SHENJIANG_CHANCE,SHENJIANG_SECONDS
+from gold_command import CommandTraits
 from campaign_traits import ArmyTraits,RULES as ARMY_RULES
 from special_upgrades import load_techniques
 from rockfall import AUTO_TARGETS,ROCK_LIMIT,rock_seconds
@@ -23,8 +23,6 @@ FPS=60
 RADIUS=2650
 FIRST=3*FPS
 INTERVAL=10*FPS
-JIANXIONG_FIRST=FPS
-JIANXIONG_INTERVAL=8*FPS
 # Index zero is an officer without a reputation tier.
 SPECIAL_MINUTES=(30,4,6,8,20,30)
 
@@ -79,13 +77,14 @@ def special_seconds(role,r,focus,*,field=True,shenjiang=False):
     if SKILL_TYPES[role]=='落石':
         return rock_seconds(ratings(role)[2],r.seconds+focus)
     limit=6 if SKILL_TYPES[role]==FIRE and not field else 8
-    if shenjiang:limit+=SHENJIANG_SECONDS
     return bound(4+r.seconds+focus,3,limit)
 
 def special_power(role,r,reduction=0,*,skill=None):
     basic=power(SPECIAL,r)
     strength=basic*(1.10 if (skill or SKILL_TYPES[role])=='落石' else 1.)
-    return max(2.,min(9.,strength)*(1-bound(reduction,0,50)/100))
+    # 消火 and full immunity can go below the normal two-point floor.
+    adjusted=min(9.,strength)*(1-bound(reduction,0,100)/100)
+    return adjusted if reduction>50 else max(2.,adjusted)
 
 def offscreen(q):
     if is_officer(q):return not q.active&1 and q.actor==150
@@ -140,14 +139,31 @@ class Support:
 
 class Tactics:
     """A single snapshot of local allies, fort control and conditional traits."""
+    def same_army(self,q,a):
+        """SM5 can put two independent armies in the same combat bucket."""
+        return q.team==a.team and (not self.affiliations or
+                self.affiliations.get(q.owner,q.team)==self.affiliations.get(a.owner,a.team))
+
+    def opposed(self,q,a):
+        return q.team!=a.team or (self.rivals and not self.same_army(q,a))
+
+    def owns_site(self,q,site):
+        return (site is not None and self.ownership.get(site)==q.team and
+                (not self.affiliations or self.affiliations.get(60+site,q.team)
+                 ==self.affiliations.get(q.owner,q.team)))
+
     def __init__(self,scene,groups,positions=None,ownership=None,stunned=(),frame=0,nearby=None,
-                 paused=(),special=(),reactions=None,*,withdrawing=()):
+                 paused=(),special=(),reactions=None,*,withdrawing=(),static_export=False,
+                 affiliations=None,rivals=False):
         self.scene=scene
+        self.affiliations=affiliations or {}
+        self.rivals=rivals
+        # A synthetic contact used to export fixed coefficients has no live orders.
+        self.static_export=static_export
         self.reactions=reactions
         self.groups=groups
         self.chiefs=getattr(scene,'chiefs',{})
         self.frame=frame
-        self.river=getattr(scene,'title','') in ('赤壁','荊州','樊城','吳郡','夷陵','合淝','合淝新城')
         self.withdrawing=frozenset(withdrawing)
         self.numbers=nearby if nearby is not None else local_numbers(groups,self.withdrawing)
         self.members=defaultdict(list)
@@ -161,6 +177,11 @@ class Tactics:
         self.inactive=set(stunned).union(paused,self.withdrawing)
         if reactions is not None:reactions.withdrawing=self.withdrawing
         self.generals=[q for q in groups.values() if is_general(q)]
+        self.company_leader=next((q for q in self.generals if getattr(q,'human',False)
+                                  and q.count and q.company and q.owner not in self.inactive),None)
+        self.company_officers=tuple(a for a in self.generals if self.company_leader is not None
+                and a.owner in self.company_leader.company and self.same_army(self.company_leader,a)
+                and a.count and a.owner not in self.inactive and (a.observed is None or a.observed>0))
         if ownership is None:
             ownership={q.owner-60:q.team for q in groups.values() if 60<=q.owner<80 and q.count}
         self.ownership=ownership
@@ -170,9 +191,9 @@ class Tactics:
                 site=scene.base_at(x,z)
                 if site is not None:
                     self.sites[q.slot]=site
-                    if ownership.get(site)==q.team:self.station[q.slot]=site
+                    if self.owns_site(q,site):self.station[q.slot]=site
             if is_general(q):self.members[formation(q)].append(q)
-        self.friends={q.slot:[] if q.owner in self.withdrawing else [a for a in self.generals if a.team==q.team and a.slot!=q.slot
+        self.friends={q.slot:[] if q.owner in self.withdrawing else [a for a in self.generals if self.same_army(q,a) and a.slot!=q.slot
                               and a.owner not in self.inactive and close(q,a)] for q in self.generals}
         self.effective={q.slot:self.resolve(q,groups.get(q.target)) for q in self.generals}
         self.battle=Battlefield(self,paused,special)
@@ -185,38 +206,17 @@ class Tactics:
             if (a.owner in self.inactive or not a.count or a.slot not in self.station):continue
             r=self.effective[a.slot]
             if not (r.discipline or r.ward or r.events or self.reaction(a,'firewall')):continue
-            allies=[v for v in self.groups.values() if v.team==a.team and v.count and v.owner not in self.inactive
-                    and v.owner!=a.owner and self.station.get(v.slot)==self.station[a.slot] and within(a,v)]
-            # A fort passive can protect its bearer and the nearest other
-            # eligible formations. An outpost is one formation.
-            selected={v.slot for v in first(a,allies,formations=True)}
-            selected.update(v.slot for v in self.groups.values() if v.team==a.team and v.owner==a.owner
-                            and self.station.get(v.slot)==self.station[a.slot] and within(a,v))
+            allies=[v for v in self.groups.values() if self.same_army(a,v) and v.count and v.owner not in self.inactive
+                    and self.station.get(v.slot)==self.station[a.slot] and within(a,v)]
+            covered=post_aid(a,allies,player=self.company_leader)
+            selected={v.slot for v in allies if v.owner in covered}
             self.fort_support[a.slot]=selected
             if r.discipline:self.discipline.update(selected)
-        # 火攻 supports exactly one real 火計 caster. 黃蓋 and the other
-        # non-casters can still muster their own ranged support on the assault.
-        fire_orders={}
-        own_fire={}
-        if reactions is not None:
-            for a in self.generals:
-                if (a.owner in self.inactive or not a.count or '火攻' not in LABELS.get(a.role,())
-                        or (a.observed is not None and a.observed<=0)):continue
-                aid=self.reaction(a,'kindle')
-                if not aid:continue
-                casters=[v for v in [a]+self.friends[a.slot] if SKILL_TYPES.get(v.role)==FIRE
-                         and v.count and (v.observed is None or v.observed>0)]
-                for v in first(a,casters,count=1):
-                    grant(own_fire if a.slot==v.slot else fire_orders,v.slot,aid)
-                for v in groups.values():
-                    if a.owner==v.owner and v.team==a.team and v.count and within(a,v):
-                        self.battle.give_troops(a,v,'ranged','tempo',10,'火攻')
         for q in self.generals:
             if q.owner in self.withdrawing:
                 self.aid[q.slot]=Support()
                 continue
             sp=mu=calm=fort=ward=medic=shield=provision=0
-            if '神將' in self.gold.changes.get(q.slot,()):sp=SHENJIANG_CHANCE
             immune=(q.team,q.owner) in self.insight
             site=self.station.get(q.slot)
             for a in self.friends[q.slot]:
@@ -235,10 +235,11 @@ class Tactics:
                     immune=immune or q.slot in self.discipline
                     provision=max(provision,r.provision)
             own_sp,ally_sp=self.battle.parts(q,'special')
-            own_sp+=own_fire.get(q.slot,0)
+            own_sp+=self.gold.special.get((q.team,q.owner),0)
+            if SKILL_TYPES.get(q.role)==FIRE and q.owner not in self.inactive and '火攻' in LABELS.get(q.role,()):own_sp+=30
             own_mu,ally_mu=self.battle.parts(q,'musou')
             self.personal_aid[q.slot]=(own_sp,own_mu)
-            self.aid[q.slot]=Support(own_sp+max(sp,ally_sp,fire_orders.get(q.slot,0)),own_mu+max(mu,ally_mu),
+            self.aid[q.slot]=Support(own_sp+max(sp,ally_sp),own_mu+max(mu,ally_mu),
                     calm,fort,ward,immune or q.slot in self.battle.protected,max(medic,provision),shield)
         self.special=special
         self.army=ArmyTraits(self,special)
@@ -259,22 +260,18 @@ class Tactics:
         return own,ally
 
     def skill_duration(self,q,r,*,field=True,consume=False):
-        # Same-stat allied effects use the strongest one, including timed
-        # support. Only 神將 can extend the usual eight-second ceiling.
         personal,ally=self.battle.parts(q,'focus')
         own,other=self.parts(q,'focus',consume=consume)
-        effects=self.gold.changes.get(q.slot,())
-        shenjiang='神將' in effects
-        extension=SHENJIANG_SECONDS if shenjiang else (2 if '奸雄' in effects else 0)
-        focus=personal+own+max(ally,other,extension)
-        return special_seconds(q.role,r,focus,field=field,shenjiang=shenjiang)
+        return special_seconds(q.role,r,personal+own+max(ally,other),field=field)
 
     def condition(self,key,q,d,kind=None):
         local=self.numbers[q.slot]
         if key=='ready':return 5*q.count>=4*q.full
         if key=='outpost':return q.slot in self.station
         if key=='field':return q.slot not in self.sites
-        if key=='river':return self.river
+        if key=='river':
+            from water_terrain import near_water
+            return near_water(self.scene,q.x,q.z)
         if key=='rallied':return q.spirit>=2 and q.full>0 and 5*q.count>=4*q.full
         if key=='steady':return q.spirit>=2
         if key=='low':return q.spirit<2
@@ -284,19 +281,22 @@ class Tactics:
         if key=='peace':return not local.enemies
         if key=='early':return self.frame<60*FPS
         if key=='late':return self.frame>=120*FPS
-        if key=='leading':return not q.sub and len(self.members[formation(q)])>1
+        if key=='leading':
+            return not q.sub and (len(self.members[formation(q)])>1 or
+                                  q is self.company_leader and bool(self.company_officers))
         if key=='hurt':return (q.hp if q.observed is None else q.observed)<=500
         if key in ('埋伏','奇襲'):return key==kind
         if key=='reckless':return d is not None and d.team==q.team and any(
             t in ('短慮','莽撞','粗忽','惡名','酒亂','高慢') for t in LABELS.get(d.role,()))
-        if key=='sub':return bool(q.sub)
+        if key=='sub':return bool(q.sub or formation_owner(q,self.company_leader)!=q.owner)
         if d is None or q.team==d.team:return False
         if key=='duel':return q.target==d.slot and d.target==q.slot
         if key=='above':return q.y>=d.y+500
         if key=='range':return 0<q.reach*.6<=hypot(q.x-d.x,q.z-d.z)<=q.reach
         if key=='flank':
-            other=self.groups.get(d.target)
-            return bool(other and other.team==q.team and other.owner!=q.owner)
+            other=getattr(self,'passive_groups',self.groups).get(d.target)
+            return bool(other and self.same_army(q,other) and
+                        formation_owner(other,self.company_leader)!=formation_owner(q,self.company_leader))
         if key=='lowfoe':return d.spirit<2
         if key=='hurtfoe':return (d.hp if d.observed is None else d.observed)<=500
         if key=='siege':return d.slot in self.station
@@ -326,7 +326,7 @@ class Tactics:
         from gold_status import duration_factor
         support=self.aid.get(dst.slot,Support())
         if dst.slot in self.battle.protected or support.immune or (dst.team,dst.owner) in self.insight:return 0.,None
-        local=duration_factor(self,dst)
+        local=duration_factor(self,dst,src)
         if not local:return 0.,None
         bonus,provider=self.battle.plan_source(src,kind)
         attack=self.group_modifier(src,'inflict',dst,kind)
@@ -344,36 +344,39 @@ class Tactics:
         if dst.owner in self.withdrawing:return 0
         # The prepared spell need not match the officer's own special.
         if kind==SPECIAL and src.team!=dst.team and (skill or SKILL_TYPES.get(src.role))==FIRE and fireproof(self,dst):return 100
-        if kind==SPECIAL and src.team!=dst.team and dst.slot in self.battle.protected:return ARRAY_WARD
+        fire_bonus=(self.gold.fire_guard.get((dst.team,dst.owner),0)
+                    if kind==SPECIAL and src.team!=dst.team and (skill or SKILL_TYPES.get(src.role))==FIRE else 0)
+        if kind==SPECIAL and src.team!=dst.team and dst.slot in self.battle.protected:return max(ARRAY_WARD,fire_bonus)
         aid=self.aid.get(dst.slot,Support())
         ward=0
         site=self.station.get(dst.slot)
         if site is not None:
-            for a in self.generals:
+            for a in getattr(self,'passive_generals',self.generals):
                 if a.team!=dst.team or a.owner in self.inactive or self.station.get(a.slot)!=site:continue
                 if dst.slot in self.fort_support.get(a.slot,()):ward=max(ward,self.resolve(a,src,skill or kind).ward)
         personal=self.resolve(dst,src,skill or kind).guard if dst.slot in self.effective and dst.owner not in self.inactive else 0
         keys=('cover','shelter') if kind==MUSOU else ('protect','nerves')
         own,ally=self.parts(dst,*keys)
         local,external=self.battle.parts(dst,'ward')
-        return bound(personal+own+local+max(ally,ward,external,aid.shield if kind==MUSOU else 0),0,35)
+        return max(fire_bonus,bound(personal+own+local+max(ally,ward,external,aid.shield if kind==MUSOU else 0),0,35))
 
     def fire_ward(self,site,side,target=None):
         if target is not None and target.owner in self.withdrawing:return 0
         if target is not None and target.team==side and fireproof(self,target):return 100
-        if target is not None and target.team==side and target.slot in self.battle.protected:return ARRAY_WARD
+        bonus=self.gold.fire_guard.get((side,target.owner),0) if target and target.team==side else 0
+        if target is not None and target.team==side and target.slot in self.battle.protected:return max(ARRAY_WARD,bonus)
         # The caster may have left by the next burn tick. A confirmed fire
         # is enough to activate 消火. Other ward effects need a friendly fort.
-        if self.ownership.get(site)!=side:return 0
+        if self.ownership.get(site)!=side:return bonus
         ward=0
-        for a in self.generals:
+        for a in getattr(self,'passive_generals',self.generals):
             if a.team!=side or a.owner in self.inactive or self.station.get(a.slot)!=site:continue
             if target is not None and target.slot not in self.fort_support.get(a.slot,()):continue
             r=self.effective[a.slot]
             ward=max(ward,r.ward,self.reaction(a,'firewall'))
             for condition,key,value in r.events:
                 if (condition,key)==('fire','ward'):ward=max(ward,value)
-        return bound(ward,0,35)
+        return max(bonus,bound(ward,0,35))
 
     def rest_bonus(self,q):
         r=self.effective.get(q.slot)
@@ -402,6 +405,37 @@ def skill_weights(q,local,support,p=None,suppressed=0,hindered=0):
     boost=bound(p.special+max(support.special,support.fort),0,40)
     penalty=bound(max(p.hesitate,suppressed),0,25)
     return bound(m,5,45),boost,penalty
+
+def activation_rates(q,d,direct,cmd,tactics,incoming,retreat,suppressed):
+    """One source for native-player benefits and AI skill checks."""
+    r=tactics.resolve(q,d) if d and d is not direct else tactics.effective[q.slot]
+    local=cmd.nearby[q.slot]
+    aid=tactics.aid[q.slot]
+    suppress=hinder=0
+    if d and d.slot in tactics.effective and not cmd.locked(d):
+        counter=tactics.resolve(d,q)
+        hinder=counter.hinder
+        if d.owner not in tactics.inactive and d.owner not in retreat:suppress=counter.suppress
+    army=tactics.army.for_unit(q)
+    suppress=max(suppress,incoming.get(q.slot,0),tactics.reaction(q,'silence'),4 if 2 in army else 0)
+    hinder=max(hinder,tactics.reaction(q,'check'))
+    hinder=max(hinder,tactics.reaction(q,'hesitant'))
+    suppress=max(suppress,tactics.reaction(q,'hesitation'))
+    if tactics.reaction(q,'cleanse'):suppress=hinder=0
+    if tactics.reaction(q,'deny'):suppress=0
+    if tactics.reaction(q,'clear'):hinder=0
+    # All self bonuses plus a single nearby source per stat. Keep
+    # the two chance units separate (relative % and percentage points).
+    self_mu,swift=tactics.parts(q,'swift','rally_call')
+    self_sp,pursuit=tactics.parts(q,'pursuit','resolve_cast')
+    own_sp,own_mu=tactics.personal_aid.get(q.slot,(0,0))
+    ally_mu=max(aid.musou-own_mu,swift,2 if 11 in army else 0)
+    ally_sp=max(aid.special-own_sp,aid.fort,pursuit)
+    aid=replace(aid,musou=own_mu+self_mu+ally_mu,special=own_sp+self_sp+ally_sp,fort=0)
+    m,boost,penalty=skill_weights(q,local,aid,r,suppress,hinder)
+    locked=cmd.locked(q) or q.owner in retreat or q.owner in suppressed
+    if not locked:r,m=tactics.gold.adjust(q,r,m)
+    return r,aid,army,m,boost,penalty,locked
 
 def squad_targets(groups,cmd,retreat):
     """A commander's own engaged squad can deliver a skill to its actual target."""
@@ -464,30 +498,8 @@ class Cast:
     extra_squads:int=0
     fractions:dict=field(default_factory=dict)
     musou_draws:int=0
-    musou_elapsed:int=0
-    separate_musou:bool=False
     normal_interval:int=INTERVAL
     rock_targets:set=field(default_factory=set)
-
-    def check_musou(self,fast,elapsed):
-        """Advance on engaged frames only. Never restart the opening on re-entry."""
-        self.musou_elapsed+=elapsed
-        if fast or self.separate_musou:
-            gap=self.normal_interval
-            if fast:gap=JIANXIONG_INTERVAL if self.musou_draws else JIANXIONG_FIRST
-            if self.musou_elapsed<gap:return False
-            # Keep fractional frame overshoot, but no banked procs if the
-            # officer gained support after the shorter interval had passed.
-            late=self.musou_elapsed-gap
-            self.musou_elapsed=late if late<elapsed else 0
-            self.separate_musou=True
-        else:
-            # Unaffected officers keep their existing shared timer, including
-            # prepare, advance and delay. Carry time if support arrives later.
-            if self.remaining>0:return False
-            self.musou_elapsed=-self.remaining
-        self.musou_draws+=1
-        return True
 
 class Skills:
     """Battle-clock effects independent of SM5's optional native AI animations."""
@@ -541,7 +553,7 @@ class Skills:
         self.next_troop={k:v for k,v in self.next_troop.items() if frame<v}
         targets={}
         self.rolls={k:v for k,v in self.rolls.items() if frame<v[0]}
-        self.activated={k:v for k,v in self.activated.items() if frame<v[0]}
+        self.activated={k:v for k,v in self.activated.items() if frame<v}
         self.next_hit={k:v for k,v in self.next_hit.items() if frame<v}
         busy=set()
         options={}
@@ -549,7 +561,7 @@ class Skills:
         linked=squad_targets(groups,cmd,retreat)
         # A close detachment may supply a real combat target even when the
         # general's own target is blank. Include active charge/release frames.
-        if any(q.role in ARMY_RULES for q in tactics.generals):
+        if any(q.role in ARMY_RULES for q in getattr(tactics,'passive_generals',tactics.generals)):
             extra=set(native_charge)
             for q in tactics.generals:
                 c=self.casts.get((q.team,q.role))
@@ -584,36 +596,12 @@ class Skills:
             if d and (d.owner in cmd.concealed or not unobstructed(cmd,gates,(q.x/1000,q.z/1000),d)):d=None
             if q.owner in retreat or q.owner in suppressed:d=None
             if d:targets[q.slot]=d
-            r=tactics.resolve(q,d) if d and d is not direct else tactics.effective[q.slot]
             tier=TIER.get(q.role,0)
             c=self.casts.setdefault(key,Cast())
             local=cmd.nearby[q.slot]
-            aid=tactics.aid[q.slot]
-            suppress=hinder=0
-            if d and d.slot in tactics.effective and not cmd.locked(d):
-                counter=tactics.resolve(d,q)
-                hinder=counter.hinder
-                if d.owner not in tactics.inactive and d.owner not in retreat:suppress=counter.suppress
-            army=tactics.army.for_unit(q)
-            suppress=max(suppress,incoming.get(q.slot,0),tactics.reaction(q,'silence'),4 if 2 in army else 0)
-            hinder=max(hinder,tactics.reaction(q,'check'))
-            hinder=max(hinder,tactics.reaction(q,'hesitant'))
-            suppress=max(suppress,tactics.reaction(q,'hesitation'))
-            if tactics.reaction(q,'cleanse'):suppress=hinder=0
-            if tactics.reaction(q,'deny'):suppress=0
-            if tactics.reaction(q,'clear'):hinder=0
-            # All self bonuses plus a single nearby source per stat. Keep
-            # the two chance units separate (relative % and percentage points).
-            self_mu,swift=tactics.parts(q,'swift','rally_call')
-            self_sp,pursuit=tactics.parts(q,'pursuit','resolve_cast')
-            own_sp,own_mu=tactics.personal_aid.get(q.slot,(0,0))
-            ally_mu=max(aid.musou-own_mu,swift,2 if 11 in army else 0)
-            ally_sp=max(aid.special-own_sp,aid.fort,pursuit)
-            aid=replace(aid,musou=own_mu+self_mu+ally_mu,special=own_sp+self_sp+ally_sp,fort=0)
-            m,boost,penalty=skill_weights(q,local,aid,r,suppress,hinder)
+            r,aid,army,m,boost,penalty,locked=activation_rates(
+                q,d,direct,cmd,tactics,incoming,retreat,suppressed)
             modifier=boost-penalty
-            locked=cmd.locked(q) or q.owner in retreat or q.owner in suppressed
-            if not locked:r,m=tactics.gold.adjust(q,r,m)
             line=getattr(cmd,'line',{}).get(q.slot)
             engaged=bool(not locked and d and (not line or line[2]>0))
             if locked or dt>120:
@@ -630,45 +618,38 @@ class Skills:
             c.remaining-=elapsed
             c.engaged=engaged
             musou=False
-            fast=engaged and '奸雄' in tactics.gold.changes.get(q.slot,())
-            if engaged and c.check_musou(fast,elapsed):
+            if engaged and c.remaining<=0:
+                c.musou_draws+=1
                 for key1 in ('swift','hesitant'):tactics.reaction(q,key1,True)
-                # Within each cadence, attackers share a defender's roll.
-                # A standard 10s cache must not replay the 1s result at 9s.
-                target=formation(d)
-                key1=(*target,'奸雄') if fast else target
+                key1=formation(d)
                 if key1 not in self.rolls:
-                    until=frame+JIANXIONG_INTERVAL-c.musou_elapsed if fast else frame+INTERVAL
-                    self.rolls[key1]=(until,roll(token,d.team,d.owner,frame))
+                    self.rolls[key1]=(frame+INTERVAL,roll(token,d.team,d.owner,frame))
                 musou=self.rolls[key1][1]<m and is_officer(d)
             if engaged and c.remaining<=0:
                 for key1 in ('pursuit','hesitation'):tactics.reaction(q,key1,True)
                 slow=max(tactics.reaction(q,'delay',True),tactics.reaction(q,'hesitate',True))
                 if tactics.reaction(q,'shout',True):slow=0
                 shift=slow-tactics.reaction(q,'advance',True)
-                c.normal_interval=INTERVAL+bound(shift,-2,2)*FPS
+                c.normal_interval=INTERVAL+bound(shift,-4,4)*FPS
                 c.remaining+=c.normal_interval
                 window=INTERVAL if c.number else c.opening
                 c.number+=1
-                if self.draw_special(token,q,c.number,window,modifier):
+                if ((SKILL_TYPES.get(q.role)==FIRE and (q.team,q.owner) in tactics.gold.fire) or
+                        self.draw_special(token,q,c.number,window,modifier)):
                     c.pending.append(frame)
-            # Only a boosted Musou may follow a boosted Musou after 8s.
-            # All other casts keep the full shared defender cooldown.
-            blocked=self.activated.get(formation(d)) if engaged and (c.pending or musou) else None
-            fast_cast=fast and musou and not c.pending
             if (engaged and not c.phase and (c.pending or musou)
-                    and (not blocked or (fast_cast and frame>=blocked[1]))
+                    and formation(d) not in self.activated
                     and not (c.pending and frame<c.fire_end)):
                 target=formation(d)
                 kind=SPECIAL if c.pending else MUSOU
                 # A busy target defers a success. Chance modifiers affect
                 # the roll once, never a second time during scheduling.
                 strength=(special_power(q.role,r) if c.pending else
-                          power(kind,r,tier=tier)*(1.+musou_might(q,d,cmd)))
+                          power(kind,r,tier=tier)*(1.+musou_might(q,d,cmd))*(1.+fierce(q,d)))
                 rank=(bool(c.pending),-c.pending[0] if c.pending else 0,
                       strength,-c.special-c.musou,-q.slot)
                 if target not in options or rank>options[target][0]:
-                    options[target]=rank,q.slot,c,kind,r,d,fast_cast
+                    options[target]=rank,q.slot,c,kind,r,d
             if c.phase==PREP:self.shield.add(q.slot)
             if (engaged and is_officer(d) and c.phase==MUSOU and frame>=c.ready
                     and formation(d) not in self.next_hit):
@@ -676,7 +657,7 @@ class Skills:
                 fervor=own+max(ally,5 if 16 in army else 0)
                 if fervor:r=replace(r,musou_power=r.musou_power+fervor)
                 bonus=musou_might(q,d,cmd)
-                amount=power(c.phase,r,tactics.reduce_skill(c.phase,q,d),tier)*(1.+bonus)
+                amount=power(c.phase,r,tactics.reduce_skill(c.phase,q,d),tier)*(1.+bonus)*(1.+fierce(q,d))
                 self.defenders[d.slot]=formation(d)
                 if amount>self.hits.get(d.slot,(0,))[0]:
                     self.hits[d.slot]=(amount,c,q.slot)
@@ -688,9 +669,12 @@ class Skills:
                         exact=amount+c.fractions.get(key,0.)
                         self.rounding[d.slot]=(key,round(exact),exact-round(exact))
                     else:self.rounding.pop(d.slot,None)
+            gold=tactics.gold.changes.get(q.slot,{})
+            if locked:gold={'一心':gold['一心']} if '一心' in gold else {}
             self.report[q.slot]=dict(role=q.role,owner=q.owner,team=q.team,sub=q.sub,
                 phase=c.phase,end=c.end if c.phase else 0,musou=round(m,2),withdrawing=q.owner in retreat,
-                special=round(special_chance(tier,modifier=modifier),4),
+                special=(100. if SKILL_TYPES.get(q.role)==FIRE and (q.team,q.owner) in tactics.gold.fire
+                         else round(special_chance(tier,modifier=modifier),4)),
                 minutes=round(SPECIAL_MINUTES[tier]*100/(100+modifier),2),
                 special_boost=boost,special_penalty=penalty,draws=c.number,musou_draws=c.musou_draws,queued=len(c.pending),
                 threat=surrounded(local),
@@ -700,15 +684,14 @@ class Skills:
                 last_special=c.last_special,
                 skill_seconds=tactics.skill_duration(q,r),
                 skill_power=round(special_power(q.role,r),3),
-                gold=tactics.gold.changes.get(q.slot,{}) if not locked else {},
+                gold=gold,
                 bonuses=self.battle.officers.get(q.slot,{}) if not locked else {},ring=q.slot in self.battle.ring,
                 eligible=self.battle.eligible.get(q.slot,[]))
             tactics.army.report(q,self.report[q.slot])
         # Resolve simultaneously, independent of actor order. Respect the
         # defender cooldown without sharing a special draw between casters.
-        for target,(_,slot,c,kind,r,d,fast_cast) in options.items():
-            next_fast=frame+JIANXIONG_INTERVAL-c.musou_elapsed if fast_cast else frame+INTERVAL
-            self.activated[target]=(frame+INTERVAL,next_fast)
+        for target,(_,slot,c,kind,r,d) in options.items():
+            self.activated[target]=frame+INTERVAL
             self.totals[kind]+=1
             if kind==MUSOU:
                 c.phase=PREP
@@ -747,9 +730,7 @@ class Skills:
                     c.end=max(frame+3*FPS,c.end-shorten)
                     c.field_end=max(frame+3*FPS,c.field_end-shorten)
                     self.report[slot]['skill_seconds']=(c.field_end-frame)//FPS
-                siege_reach=4 if ('鳳雛' in LABELS[src.role] and src.owner not in tactics.inactive
-                                  and d.slot in tactics.station) else 0
-                c.extra_radius=max(siege_reach,tactics.reaction(src,'reach'))*100
+                c.extra_radius=tactics.reaction(src,'reach')*100
                 c.extra_squads=tactics.reaction(src,'spread')
                 c.impact=(d.x,d.y,d.z,d.key,groups[slot].key)
                 c.troop_ready=frame+1
@@ -785,6 +766,8 @@ class Skills:
                 if not row['remote_fire']:continue
             if c.phase!=SPECIAL or not c.impact:continue
             self.special_area(q,c,groups,cmd,tactics,gates,row,targets.get(slot))
+        if getattr(cmd,'player_opportunities',None) is not None:
+            cmd.player_opportunities.step(self,frame,cmd,tactics,gates,incoming,retreat,suppressed)
         for slot in native_charge:
             if slot in self.report:self.report[slot]['native_charge']=True
         # Simultaneous rolls are resolved after gathering active strikes.
@@ -826,6 +809,11 @@ class Skills:
         radius,limit,damage=EFFECTS[skill]
         scale=row.get('trap_scale',1.)
         budget=row.get('trap_budget')
+        def trap_factor(unit):
+            if 'trap_scale' not in row:return 1.
+            key=unit.team,unit.owner
+            if skill==FIRE and key in tactics.gold.prepared_immune:return 0.
+            return tactics.gold.traps.get(key,1.)
         if skill not in ('神速','強襲'):
             radius=min(2400,radius+c.extra_radius)
             limit=min(4,limit+c.extra_squads)
@@ -909,8 +897,12 @@ class Skills:
             if base:
                 local_ward=tactics.fire_ward(c.fire_site,1-q.team,groups[j])
                 amount=burn_slice(row['tier'],ticks,tick,ward=local_ward,budget=budget)
-            elif j in tactics.battle.protected:amount=damage*(100-ARRAY_WARD)/100
-            else:amount=round(damage*(100-cover)/100) if cover else damage
+            else:
+                if j in tactics.battle.protected:cover=max(cover,ARRAY_WARD)
+                if skill==FIRE:cover=max(cover,tactics.gold.fire_guard.get((groups[j].team,groups[j].owner),0))
+                amount=damage*(100-cover)/100
+            amount=round(amount*trap_factor(groups[j]))
+            if not amount:continue
             if not prior or amount>prior[0]:self.troop_pulses[key]=(amount,j,q.slot,c)
         if not victims or self.last<c.ready:return
         # Field skills hit one officer. A burning fort can hit one per
@@ -930,6 +922,8 @@ class Skills:
                                max(tactics.fire_ward(c.fire_site,1-q.team,d),reduction),budget=budget) if base else
                     special_power(q.role,getattr(c,'prepared_rule',None) or tactics.resolve(q,d),
                                   reduction,skill=skill)*scale)
+            amount*=trap_factor(d)
+            if not amount:continue
             if self.hits.get(j,(0,))[0]<amount:
                 self.hits[j]=(amount,c,q.slot)
                 if not base and not d.active&1:

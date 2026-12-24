@@ -1,6 +1,6 @@
 """Additional battlefield effects. Each stat combines distinct personal effects and one strongest allied effect."""
 from collections import defaultdict
-from trait_range import first,orders
+from trait_range import first,orders,expanded,formation_owner
 from dataclasses import dataclass
 from functools import lru_cache
 from balance import (is_general,is_deputy,is_officer,troop_type,SHIELDS,RANGED,
@@ -10,25 +10,31 @@ FPS=60
 GUARD_MEN=20
 GUARD_CAP=20
 # Ordinary attack is a percentage. Musou rolls are in percentage points.
-WEIWU_OWN=55
+WEIWU_OWN=40
 WEIWU_ALLY=3
-WEIWU_MUSOU=10
+WEIWU_MUSOU=14
 WEIWU_ALLY_MUSOU=2
-ARRAY_SPECIAL=30  # Relative to the recipient's own special rate.
+ARRAY_SPECIAL=40  # Relative to the recipient's own special rate.
 ARRAY_WARD=50
 WOLONG_RANGED=10
 # Only modifies the requested share. Soldiers still pay for the entire relief.
-TACTICIAN_SCREEN={34:('連環策',36)}
+TACTICIAN_SCREEN={34:('連環策',50)}
 VOLLEY_SUPPRESSION=32
 # Tags for the existing battlefield effects of 樂奏, 赤壁烽火 and 連環策.
 # Each one is resolved from current local contacts, never a stored order.
 COORDINATED=frozenset(('chorus','volley','lure','chain'))
+COMMAND_ARTS=frozenset(('rescue_line','silent_raid','joint_watch','read_enemy','dispatch'))
+# Only applied to the paid share from nearby fighters. No HP is created.
+WATCH_SHARE=450
+RESCUE_SHARE=500
+RAID_PIN=65
 # Personal ordinary hits only. The first opponent is included in the base.
-UNRIVALLED={16:(1.,.35,3)}
-UNRIVALLED_STEP=.10
-UNRIVALLED_GUARD_STEP=.05
-UNRIVALLED_BLOCK=.40
-UNRIVALLED_BLOCK_STEP=.09
+UNRIVALLED={16:(.50,.10,3)}
+UNRIVALLED_STEP=.025
+UNRIVALLED_BREAK=.57  # extra close escorts required to screen this personal strike
+UNRIVALLED_GUARD_STEP=.01
+UNRIVALLED_BLOCK=.18
+UNRIVALLED_BLOCK_STEP=.01
 UNRIVALLED_BLOCK_LIMIT=UNRIVALLED[16][2]
 
 def unrivalled_block(count):
@@ -74,6 +80,9 @@ def challengers(groups,cmd):
         # Count each live enemy slot once, independent of targeting and camera.
         attack,reduction,limit=UNRIVALLED[q.role]
         n=min(limit,sum(1 for a in groups.values() if a.team!=q.team and eligible(a) and close(a,q)))
+        human=getattr(cmd,'player_officer',None)
+        if (n<limit and human and human.slot not in groups and human.team!=q.team
+                and eligible(human) and close(human,q)):n+=1
         # A second and third named enemy each add the same small increment.
         extra=max(0,n-1)
         power=1.+attack+UNRIVALLED_STEP*extra
@@ -83,7 +92,7 @@ def challengers(groups,cmd):
 
 WHEN={
  'always':'常駐','field':'據點外','fort':'守己方據點','siege':'攻敵方據點',
- 'river':'水域戰役','rallied':'鬥志正常且兵力≥八成','low':'鬥志≤1','steady':'鬥志≥2',
+ 'river':'水中、岸邊1格內或船上','rallied':'鬥志正常且兵力≥八成','low':'鬥志≤1','steady':'鬥志≥2',
  'pressed':'接戰且敵兵較多','few':'附近敵兵較多','ring':'被包圍','flank':'敵正攻他隊','duel':'與敵將互攻',
  'early':'開戰首60秒','late':'開戰滿120秒','hurt':'半血以下','full':'兵力≥八成',
  'weaker':'敵勇較低','stronger':'敵勇較高','smart':'己智較高','pursue':'敵半血以下',
@@ -131,6 +140,12 @@ class Effect:
         return peak*max(0.,min(1.,ratio))
     def text(self,role=None,*,command=None):
         peak=self.peak(role,command=command)
+        if self.when=='rescue_line':return f'同心救援，傷將接戰分擔權重×{1+RESCUE_SHARE/100:g}　步攻半血達＋{self.amount}%，援最傷友軍半效'
+        if self.when=='silent_raid':return f'潛師襲營，兩小隊隨將合擊　敵將對將普攻－{RAID_PIN}%，步攻＋{self.amount/2:g}%或側擊＋{self.amount}%'
+        if self.when=='joint_watch':return f'江東聯防，鬥志≥2分擔權重×{1+WATCH_SHARE/100:g}　接戰20兵減普傷{peak:g}%，同守再護一將'
+        if self.when=='read_enemy':return f'十勝料敵，智勝所攻主將　敵將對將普攻及兵攻－{self.amount}%（智差40滿）'
+        if self.when=='dispatch':
+            return f'調度守軍，優先應對點內最大敵隊　守兵圍攻該隊，近戰效率損失減{self.amount}%'
         if role==4 and self.who=='near' and self.what=='attack':
             return f'本隊士兵攻擊+{WEIWU_OWN}%，附近兩隊將兵攻擊+{self.amount}%'
         if self.when=='flank' and self.who=='friends':return f'解圍時受攻友將普攻減傷至多{peak:g}%（20兵滿）'
@@ -145,6 +160,8 @@ class Effect:
             rule={'full':'本隊兵力比例','few':'敵兵優勢比例','advantage':'我兵優勢比例','smart':'智優勢÷40'}[self.when]
             return WHO[self.who]+WHAT[self.what]%self.amount+'×'+rule+'（最高一倍）'
         lead='' if self.when=='always' else WHEN[self.when]+'，'
+        if self.who=='guard' and self.what=='hp':
+            return lead+WHO[self.who]+f'防禦+{self.amount}%（計入防禦上限）'
         if self.what=='guard':
             return lead+WHO[self.who]+f'普攻減傷至多{peak:g}%（20兵滿）'
         note='，持續%d秒，每戰一次'%self.seconds if self.seconds else ''
@@ -175,133 +192,9 @@ BASIC={k:parse(v) for k,v in {
  '召募':'few deputy guard'}.items()}
 
 # Keyed by the real roster ID. A borrowed appearance never inherits its model's traits.
-BOOK={}
-def give(role,spec):
-    if role in BOOK:raise ValueError(role)
-    BOOK[role]=parse(spec)
-
-give(0,'hurt self evade 18,few foot attack 11')                    # 夏侯惇
-give(1,'critical self stand 58 10,always weak guard')         # 典韋
-give(2,'wounded_contact self guard,plan self scheme 17')
-give(3,'few self evade 17,early horse tempo 14')
-give(4,f'always deputy attack 6,always near attack {WEIWU_ALLY}')
-give(5,'chorus near tempo 4,volley ranged tempo 14,plan self scheme 16,lure infantry rhythm 1')
-give(6,'flank army tempo 12,always archers attack 8,trap self scheme 20')
-give(7,'always bow tempo 12,range bow attack 12')
-give(8,'flank vanguard attack 15,early foot tempo 11')
-give(9,'full foot hp 9,clash friends guard')
-give(10,'ring self evade 21,few weak guard')
-give(11,'clash near tempo 7,always friends guard')
-give(12,'critical self stand 56 8')
-give(13,'pressed self prepare 1,plan friends scheme 18')
-give(14,'always weak guard,always near hp 5,low friends ward 28')
-give(15,'smart friends ward 20,flank self evade 17')
-give(16,'always riders attack 15,ring self guard')
-give(17,'critical self stand 60 9,always escort ward 23')
-give(18,'early ranged tempo 14,field horse attack 12')
-give(19,'siege shield hp 11,siege foot tempo 12')
-give(20,'flank ranged tempo 13,field army hp 6')
-give(21,'fort guard hp 11,fort self guard')
-give(22,'crowd friends ward 18,steady deputy hp 10')
-give(23,'always bow attack 13,always horse tempo 8')
-give(24,'field army tempo 7,trap self scheme 18')
-give(25,'hurt self evade 21,hurt near tempo 10')
-give(26,'critical self stand 63 10,hurt self evade 12')
-give(27,'few weak guard,few self evade 16')
-give(28,'early vanguard tempo 14,duel self guard')
-give(29,'fort guard hp 11,river archers tempo 13')
-give(30,'always horse attack 14,always horse hp 11')
-give(31,'always bow attack 13,range bow tempo 13')
-give(32,'raid self scheme 18,flank foot attack 13')
-give(33,'flank friends guard,flank shield tempo 14')
-give(34,'plan friends scheme 15,clash self focus 1,chain army command 9')
-give(35,'advantage horse attack 16,always vanguard hp 8')
-give(36,'always army hp 7,crowd reserves attack 12')
-give(37,'low near hp 9,low friends ward 24')
-give(38,'always weak ward 20')
-give(39,'crowd friends focus 1')
-give(40,'always rock tempo 13,always rock attack 14,fort gunners tempo 11')
-give(44,'steady army hp 8,always deputy guard')
-give(57,'hurt vanguard attack 13')
-give(58,'fort guard hp 11,fort line tempo 10')
-give(62,'fort guard tempo 8')
-give(65,'smart self focus 2,trap self scheme 19')
-give(66,'full friends prepare 1,early army tempo 10,early friends ward 23')
-give(69,'fort guard tempo 10,fort gunners attack 14')
-give(70,'siege army tempo 12,siege self evade 19')
-give(73,'fort guard hp 9,fort deputy guard')
-give(78,'raid self scheme 15')
-give(80,'early horse attack 14')
-give(83,'duel self evade 14,full vanguard attack 10')
-give(85,'full bow attack 10')
-give(87,'few foot attack 10')
-give(90,'river bow tempo 12')
-give(93,'weaker self evade 13,always horse tempo 8')
-give(101,'hurt deputy attack 12')
-give(103,'late self guard,fort bow attack 12')
-give(107,'fort gunners tempo 10')
-give(109,'always shield hp 11,siege vanguard attack 15,siege shield tempo 13')
-give(116,'field riders hp 11,field horse tempo 13')
-give(119,'crowd infantry hp 7,always vanguard tempo 8')
-give(128,'steady friends evade 11,always reserves guard')
-give(129,'early friends focus 1,smart self evade 11')
-give(134,'fort guard attack 10')
-give(136,'siege ranged attack 11')
-give(137,'fort guard hp 9,fort gunners tempo 10')
-give(140,'fort gunners tempo 13,always reserves hp 11,fort guard hp 9')
-give(143,'clash friends focus 1,raid self scheme 16')
-give(144,'always reserves hp 8')
-give(145,'flank foot tempo 11,smart ranged tempo 10')
-give(147,'river ranged attack 12')
-give(151,'pursue horse tempo 13')
-give(152,'smart friends ward 17')
-give(153,'steady weak ward 22')
-give(155,'few friends resolve 24,trap self scheme 14')
-give(157,'fort guard tempo 10,fort line hp 10')
-give(160,'fort guard hp 10,fort self evade 17')
-give(168,'fort reserves guard')
-give(169,'early horse tempo 11')
-give(171,'always weak guard,hurt self guard')
-give(172,'always horse hp 11,always horse tempo 12')
-give(173,'duel horse attack 14,rallied self evade 15')
-give(175,'full deputy guard,always line hp 8')
-give(177,'above foot attack 13')
-give(179,'late reserves guard,late near hp 8')
-give(181,'fort foot hp 11')
-give(193,'above army tempo 11')
-give(202,'low friends ward 23')
-give(203,'fort gunners attack 13,above bow tempo 12')
-give(206,'low near tempo 8')
-give(207,'hurt foot tempo 10')
-give(214,'rallied friends prepare 1,trap self scheme 17')
-give(220,'fort gunners attack 12')
-give(221,'full shield hp 11,always deputy hp 10')
-give(222,'early foot attack 10')
-give(224,'stronger self guard,smart friends ward 18')
-give(226,'river reserves guard,always infantry hp 6')
-give(227,'few vanguard tempo 13,low self evade 16')
-give(228,'few friends ward 24')
-give(230,'few riders tempo 10,always horse hp 10')
-give(231,'above army tempo 12,field foot hp 9')
-give(245,'flank horse attack 12')
-give(248,'pursue foot tempo 11')
-give(251,'always weak evade 13')
-give(257,'hurt horse attack 15,weaker self guard')
-give(258,'fort guard hp 10,river shield hp 11')
-give(261,'full self focus 1,plan self scheme 18')
-give(262,'fort guard hp 10,fort guard tempo 9')
-give(274,'field deputy guard')
-give(275,'hurt self focus 1')
-give(277,'crowd friends ward 18,flank near tempo 8')
-give(293,'siege rock attack 16,always rock tempo 11')
-give(306,'ally infantry attack 10,river near hp 8')
-give(307,'fort line hp 11')
-give(308,'field infantry tempo 6')
-give(313,'fort guard hp 11,few self evade 14')
-give(315,'field horse hp 11')
+from officer_identity import TACTICS
 from historical import OFFICERS
-for _role,_data in OFFICERS.items():
-    if _data['tier']:give(_role,_data['tactic'])
+BOOK={role:parse(spec) for role,spec in TACTICS.items()}
 
 # A 戰法 is a balance adjustment. Several officers may use the same one.
 # Common officers get one small, conditional benefit in their own field.
@@ -364,6 +257,15 @@ def tactic_school(role,tags):
 def hp(q):
     return q.hp if q.observed is None else q.observed
 
+def fierce(a,d):
+    """猛者 belongs to the attacking officer alone and checks the struck officer."""
+    from personality import LABELS
+    from san14 import FIERCE_DAMAGE
+    if (d and a.team!=d.team and a.count and d.count and is_general(a) and is_general(d)
+            and 0<hp(d)<=500 and hp(a)>0 and '猛者' in LABELS.get(a.role,())):
+        return FIERCE_DAMAGE/100.
+    return 0.
+
 def close(a,b):
     return (abs(a.y-b.y)<=SUPPORT_HEIGHT and
             (a.x-b.x)**2+(a.z-b.z)**2<=SUPPORT_RADIUS**2)
@@ -395,16 +297,29 @@ def supported_guard(amount,soldiers):
     """Only ordinary 戰法 guard. Every recipient supplies its own headcount."""
     return min(GUARD_CAP,amount*(min(GUARD_MEN,max(0,soldiers))/GUARD_MEN))
 
+def same_command(source,target,player=None):
+    """The player's attached squads can have independent native owner IDs."""
+    return (source.team==target.team and
+            (source.owner==target.owner or target.owner in getattr(source,'company',()) or
+             player is not None and formation_owner(source,player)==formation_owner(target,player)))
+
+def named_subordinate(source,target):
+    return (not source.sub and same_command(source,target)
+            and bool(target.sub or target.owner!=source.owner))
+
 def own_troops(source,target):
     # A named subordinate leads the soldiers in their own squad. They are
     # another friendly officer for the rest of the formation.
-    return source.owner==target.owner and (not source.sub or source.slot==target.slot)
+    return (source.owner==target.owner and (not source.sub or source.slot==target.slot)
+            or (target.team==source.team and target.owner in getattr(source,'company',())))
 
 class Battlefield:
     """Snapshot of real contacts and local auras. No timers run on wall time."""
     def __init__(self,t,paused=(),special=()):
+        player=getattr(t,'company_leader',None)
         self.officers=defaultdict(dict)
         self.officer_parts={}
+        self.guard_rotation={}
         self.linked={}
         self.rhythm=set()
         self.soldiers=defaultdict(dict)
@@ -449,7 +364,7 @@ class Battlefield:
                     personal,ally=t.parts(q,effect)
                     if personal or ally:
                         for a in sides[q.team]:
-                            if a.owner==q.owner and close(q,a):
+                            if same_command(q,a,player) and close(q,a):
                                 local=own_troops(q,a)
                                 self.troop_bonus(a,kind,'tempo',effect,personal if local else 0,
                                                  ally if local else max(personal,ally))
@@ -459,7 +374,7 @@ class Battlefield:
                 if not a.count:return False
                 amount=supported_guard(amount,t.numbers[a.slot].allies)
                 if amount<=0:return False
-            own=a.slot==q.slot or (is_deputy(a) and q.owner==a.owner and not q.sub)
+            own=a.slot==q.slot or (is_deputy(a) and same_command(q,a) and not q.sub)
             self.officer_bonus(a,e.what,amount if own else 0,0 if own else amount)
             return True
         from personality import LABELS
@@ -486,12 +401,12 @@ class Battlefield:
                              and (a.owner not in paused or a.owner in t.withdrawing)]
                 if expose and nearby_foes:
                     self.active_passives[q.slot].append('妙算')
-                    for a in first(q,nearby_foes,formations=True,count=3):
+                    for a in first(q,nearby_foes,formations=True,count=3,player=player):
                         grant(self.soldier_expose,a.slot,passive.soldier_expose)
                 if passive.soldier_weaken:
                     fighters=[a for a in nearby_foes if a.owner not in t.inactive]
                     if fighters:self.active_passives[q.slot].append('詭計')
-                    for a in first(q,fighters,formations=True,count=3):
+                    for a in first(q,fighters,formations=True,count=3,player=player):
                         grant(self.soldier_weaken,a.slot,passive.soldier_weaken)
             rules=effects(q.role)
             if not rules and q.role<5000:continue
@@ -502,40 +417,36 @@ class Battlefield:
                 trait,amount=TACTICIAN_SCREEN[q.role]
                 if trait in LABELS.get(q.role,()):
                     for a in sides[q.team]:
-                        if a.owner==q.owner and (not q.sub or a.slot==q.slot) and close(q,a):
+                        if own_troops(q,a) and close(q,a):
                             grant(self.screens,a.slot,amount)
             def local():
                 nonlocal nearby
                 if nearby is None:
-                    nearby=[a for a in sides[q.team] if a.count and a.owner not in t.inactive and
+                    nearby=[a for a in sides[q.team] if a.count and a.owner not in t.inactive and t.same_army(q,a) and
                             (not is_officer(a) or hp(a)>0) and close(q,a)]
                 return nearby
             def recipients():
                 return [a for a in local() if a.slot!=q.slot and is_general(a)]
             labels=LABELS.get(q.role,())
-            if '伏龍' in labels or '八陣圖' in labels:
-                owners={q.owner,*(a.owner for a in orders(q,local()))}
+            if '八陣圖' in labels:
+                owners=expanded({q.owner,*(a.owner for a in orders(q,local(),player=player))},player)
                 if '八陣圖' in labels:
                     for a in first(q,recipients(),count=3):
                         self.officer_bonus(a,'special',0,ARRAY_SPECIAL)
                     self.protected.update(a.slot for a in local() if a.owner in owners)
-                if '伏龍' in labels:
-                    # The same three field formations, independently of
-                    # 八陣圖. Model checks happen per soldier in modifiers.
-                    for a in local():
-                        if a.owner in owners:self.wolong_bonus(q,a)
-                    site=t.station.get(q.slot)
-                    if site is not None:
-                        # A base's own garrison is additional. The owner
-                        # identifies distant tower squads outside aura range.
-                        for a in sides[q.team]:
-                            if a.count and a.owner==60+site and a.owner not in t.inactive:
-                                self.wolong_bonus(q,a)
             targets=None
             for index,e in enumerate(rules):
                 if e.what=='guard' and not q.count:continue
+                # A synthetic target can spawn inside an enemy fort. The simulator
+                # checks this order against the current defender each tick.
+                if (e.when=='siege' and e.who=='army' and e.what=='attack'
+                        and getattr(t,'static_export',False) and getattr(t.scene,'dynamic_field_auras',False)):continue
+                if e.when in COMMAND_ARTS:
+                    if not q.sub and not getattr(t,'static_export',False) and self.command_art(q,d,t,e,local(),sides):
+                        self.eligible[q.slot].append(index)
+                    continue
                 if e.when in COORDINATED:
-                    if targets is None:targets=self.coordinated(q,t,first(q,[a for a in local() if soldier_count(a) and contact(a,t.groups.get(a.target))],formations=True))
+                    if targets is None:targets=self.coordinated(q,t,first(q,[a for a in local() if soldier_count(a) and contact(a,t.groups.get(a.target))],formations=True,player=player))
                     if self.coordinate(q,t,targets,e,foes):self.eligible[q.slot].append(index)
                     continue
                 if e.what=='stand':
@@ -562,7 +473,7 @@ class Battlefield:
                         if not award(ally,e,e.peak(q.role)):continue
                     else:
                         for squad in sides[q.team]:
-                            if squad.owner==q.owner and close(q,squad):
+                            if same_command(q,squad,player) and close(q,squad):
                                 self.give_troops(q,squad,'shield',e.what,e.amount,e)
                     self.eligible[q.slot].append(index)
                     continue
@@ -579,15 +490,15 @@ class Battlefield:
                 if q.role==4 and e.who=='near' and e.what=='attack':
                     from personality import LABELS
                     if not q.count or '魏武之略' not in LABELS.get(q.role,()):continue
-                    chosen=orders(q,local())
-                    owners={a.owner for a in chosen}
+                    chosen=orders(q,local(),player=player)
+                    owners=expanded({a.owner for a in chosen},player)
                     self.officer_bonus(q,'musou',WEIWU_MUSOU,0)
                     for a in chosen:
                         if not is_general(a):continue
                         self.officer_bonus(a,'musou',0,WEIWU_ALLY_MUSOU)
                         self.officer_bonus(a,'command_attack',0,WEIWU_ALLY)
                     for a in local():
-                        own=a.owner==q.owner and (not q.sub or a.slot==q.slot)
+                        own=own_troops(q,a)
                         if own or a.owner in owners:
                             power=WEIWU_OWN if own else WEIWU_ALLY
                             grant(self.troop_orders,a.slot,power)
@@ -608,27 +519,121 @@ class Battlefield:
                 rows=local()
                 if e.who in ('friends','weak','escort'):
                     rows=first(q,[a for a in recipients() if (e.who!='weak' or hp(a)<=500)
-                                  and (e.who!='escort' or (a.owner==q.owner and a.sub and not q.sub))])
+                                  and (e.who!='escort' or named_subordinate(q,a))])
                 elif e.who in ('reserves','deputy'):
-                    rows=first(q,[a for a in rows if is_deputy(a) and (e.who!='deputy' or a.owner==q.owner)])
+                    rows=first(q,[a for a in rows if is_deputy(a) and (e.who!='deputy' or same_command(q,a,player))])
                 elif e.who not in LOCAL:
                     # Nearby troop tactics count distinct friendly formations.
                     # Leave the local squad in its own formation.
                     troops=[a for a in rows if soldier_count(a)]
-                    rows=first(q,troops,formations=True)
+                    rows=first(q,troops,formations=True,player=player)
                 applied=False
                 for a in rows:
-                    if e.who in LOCAL and a.owner!=q.owner:continue
+                    if e.who in LOCAL and not same_command(q,a,player):continue
                     if e.who in ('friends','weak','escort'):
                         if a.slot==q.slot or not is_general(a):continue
                         if e.who=='weak' and hp(a)>500:continue
-                        if e.who=='escort' and (not a.sub or q.sub):continue
+                        if e.who=='escort' and not named_subordinate(q,a):continue
                         applied |= award(a,e,amount)
                     elif e.who in ('deputy','reserves'):
                         if is_deputy(a):applied |= award(a,e,amount)
                     else:
                         self.give_troops(q,a,TYPES.get(e.who,'all'),e.what,amount,e)
                 if applied and e.what=='guard':self.eligible[q.slot].append(index)
+    def command_art(self,q,d,t,e,nearby,sides):
+        """Only troops within support range can carry out a leader's order.
+        Recompute on each snapshot so stale orders confer no continuing bonus.
+        """
+        def fighting(a):
+            target=t.groups.get(a.target)
+            return (a.owner not in t.inactive and hp(a)>0 and contact(a,target)
+                    and hp(target)>0 and target.owner not in t.inactive)
+        def engaged(a):
+            return (a.slot in self.engaged and (fighting(a) or any(
+                b.target==a.slot and fighting(b) for team,rows in sides.items()
+                if team!=a.team for b in rows)))
+        if e.when=='dispatch':
+            # The commander directs the base itself. Do not redirect existing
+            # targets or apply the relief to field troops, towers or archers.
+            site=t.station.get(q.slot)
+            if site is None:return False
+            enemies=[a for a in t.generals if a.team!=q.team and not a.sub and
+                     a.count and hp(a)>0 and t.sites.get(a.slot)==site
+                     and a.owner not in t.inactive]
+            if not enemies:return False
+            def threat(chief):
+                men=sum(soldier_count(a) for a in sides[chief.team] if a.count
+                        and own_troops(chief,a) and t.sites.get(a.slot)==site
+                        and a.owner not in t.inactive)
+                return men,-chief.slot
+            chief=max(enemies,key=threat)
+            chosen=False
+            for a in sides[q.team]:
+                if (a.owner!=60+site or t.station.get(a.slot)!=site
+                        or not soldier_count(a) or not fighting(a)):continue
+                foe=t.groups[a.target]
+                if t.sites.get(foe.slot)==site and own_troops(chief,foe):
+                    grant(self.guard_rotation,a.slot,e.amount)
+                    chosen=True
+            return chosen
+        own=[a for a in nearby if own_troops(q,a) and soldier_count(a)]
+        if not own:return False
+        if e.when=='rescue_line':
+            # Rally one injured neighbouring formation as well as our own.
+            ally=min((a for a in nearby if not a.sub and is_general(a) and a.owner!=q.owner
+                      and hp(a)<1000 and engaged(a)),
+                     key=lambda a:(hp(a),(a.x-q.x)**2+(a.z-q.z)**2,a.slot),default=None)
+            wound=min(hp(q) if hp(q)<1000 and engaged(q) else 1000,hp(ally) if ally else 1000)
+            strength=e.amount*min(1.,(1000-wound)/500)
+            if strength<=0:return False
+            hit=False
+            for a in nearby:
+                personal=own_troops(q,a)
+                if not personal and (not ally or not own_troops(ally,a)):continue
+                if soldier_count(a) and fighting(a):
+                    self.give_troops(q,a,'foot','attack',strength if personal else strength/2,e)
+                    if personal:grant(self.screens,a.slot,RESCUE_SHARE)
+                    hit=True
+            return hit
+        if e.when=='joint_watch':
+            if q.spirit<2:return False
+            line=[a for a in own if fighting(a)]
+            men=sum(soldier_count(a) for a in line)
+            if not men:return False
+            for a in line:grant(self.screens,a.slot,WATCH_SHARE)
+            self.officer_bonus(q,'guard',supported_guard(e.peak(q.role),men),0)
+            site=t.station.get(q.slot)
+            if site is not None:
+                allies=[a for a in nearby if a.owner!=q.owner and not a.sub and is_general(a)
+                        and t.station.get(a.slot)==site and engaged(a)]
+                for a in first(q,allies,count=1):
+                    support=min(men,t.numbers[a.slot].allies)
+                    self.officer_bonus(a,'guard',0,supported_guard(e.peak(q.role),support))
+            return True
+        if not d or not is_general(d) or hp(d)<=0 or d.owner in t.inactive:return False
+        if e.when=='silent_raid':
+            strike=[a for a in own if a.target==d.slot and fighting(a)]
+            if len(strike)<2:return False
+            other=t.groups.get(d.target)
+            flank=fighting(d) and not same_command(q,other,getattr(t,'company_leader',None))
+            self.officer_bonus(d,'volley_suppression',0,RAID_PIN)
+            for a in strike:
+                self.give_troops(q,a,'foot','attack',e.amount if flank else e.amount/2,e)
+            return True
+        if e.when=='read_enemy':
+            diff=ratings(q.role)[2]-ratings(d.role)[2]
+            if diff<=0 or d.sub or not any(fighting(a) for a in own):return False
+            strength=e.amount*min(1.,diff/40)
+            hit=False
+            for a in sides[d.team]:
+                if (own_troops(d,a) and a.owner not in t.inactive and soldier_count(a)
+                        and close(q,a) and fighting(a)):
+                    grant(self.soldier_weaken,a.slot,strength)
+                    hit=True
+            if hit:self.officer_bonus(d,'volley_suppression',0,strength)
+            return hit
+        return False
+
     @staticmethod
     def coordinated(chief,t,allies):
         # Count distinct nearby squads actually engaging the same enemy
@@ -647,7 +652,7 @@ class Battlefield:
             if e.when=='chain':
                 # The commander must be engaged with the same formation.
                 d=t.groups.get(q.target)
-                own=[a for a in rows if a.owner==q.owner]
+                own=[a for a in rows if same_command(q,a,getattr(t,'company_leader',None))]
                 if len(own)<2 or not contact(q,d) or d.hp<=0 or d.owner!=owner:continue
                 for a in own:
                     self.linked[a.slot]=ratings(q.role)[2]
@@ -664,7 +669,7 @@ class Battlefield:
                     if d.owner in t.inactive or not is_general(d) or not contact(d,ally) or not is_general(ally):continue
                     if ally.owner in t.inactive or ally.hp<=0 or not close(q,ally):continue
                     if e.when=='volley':
-                        if a.owner!=q.owner:continue
+                        if not same_command(q,a,getattr(t,'company_leader',None)):continue
                         self.give_troops(q,a,'ranged','tempo',e.amount,e)
                         # Only the officer exposing himself to the coordinated
                         # volley. His troops and other attackers keep their power.
@@ -726,8 +731,10 @@ class Battlefield:
         # Deduplicate an ability that selected the same recipient twice.
         entries=self.soldiers[q.slot]
         key=kind,stat,effect
-        old=entries.get(key,(0,0))
-        entries[key]=max(old[0],personal),max(old[1],ally)
+        # The first entry may be a net penalty. Comparing against an
+        # imaginary zero here used to remove negative formation traits.
+        old=entries.get(key)
+        entries[key]=(personal,ally) if old is None else (max(old[0],personal),max(old[1],ally))
 
     def troop_totals(self,q,tags,borrowed=False,attack=(0,0)):
         own=[0.,attack[0],0.]
@@ -740,6 +747,7 @@ class Battlefield:
             # Reaction parts have already been resolved by distinct source.
             if not personal or not isinstance(effect,tuple) or not isinstance(effect[0],int):
                 best[k]=max(best[k],ally)
+        own[1]=max(-75.-best[1],own[1])
         return tuple(1.+(a+b)/100. for a,b in zip(own,best))
 
     def escort_hp(self,q):

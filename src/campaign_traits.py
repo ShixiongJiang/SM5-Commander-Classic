@@ -19,8 +19,15 @@ class ArmyTraits:
         # Every formation has a leader, but each side has just one scenario
         # chief. Never promote an escort, a scripted objective or a surviving
         # officer when that chief is absent or the scene is unknown.
-        self.chiefs={q.slot for q in t.generals if not q.sub and t.chiefs.get(q.team)==q.owner}
-        live=[q for q in t.generals if q.owner not in t.inactive and q.owner not in withdrawn
+        officers=getattr(t,'passive_generals',t.generals)
+        def chief(q):
+            seat=getattr(q,'command_seat',q.owner)
+            if seat is None or t.chiefs.get(t.affiliations.get(seat,q.team))!=seat:return False
+            if not getattr(q,'human',False):return True
+            row=getattr(t.scene,'roster',{}).get(seat)
+            return bool(row and row[12]==q.role)
+        self.chiefs={q.slot for q in officers if not q.sub and chief(q)}
+        live=[q for q in officers if q.owner not in t.inactive and q.owner not in withdrawn
               and q.count and hp(q)>0]
         engaged=t.battle.engaged.union(extra)
         for q in live:
@@ -31,8 +38,9 @@ class ArmyTraits:
             if (q.slot in engaged or (q.team,q.role) in special)!=fighting:continue
             self.active.add(q.slot)
             candidates=[]
+            eligible=t.opposed if hostile else t.same_army
             for v in live:
-                if q.slot==v.slot or (v.team!=q.team)!=hostile:continue
+                if q.slot==v.slot or not eligible(q,v):continue
                 if q.role==11 and hp(v)>500+1e-4:continue
                 if q.role==2 and v.slot not in engaged:continue
                 if close(q,v):candidates.append(v)

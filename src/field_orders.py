@@ -5,7 +5,7 @@ from math import hypot
 import json
 from balance import is_general,is_officer,soldier_count,troop_type,RANGED
 from rest import IDLE_RADIUS
-from personality import order_trait,STANDARD_ORDER,assault_duration,outdoor_assault
+from personality import LABELS,order_trait,STANDARD_ORDER,assault_duration,outdoor_assault
 from war_ground import open_line
 
 FPS=60
@@ -184,8 +184,15 @@ class Postures:
         if source in self.previous:self.previous[source]=hp
 
     def step(self,frame,scene,groups,leaders,gates,ownership,blocked,stunned,shocked,
-             requests,actors=(),*,patrols=(),ranged=None,affiliations=None):
+             requests,actors=(),*,patrols=(),ranged=None,affiliations=None,player=None):
         sides=affiliations or {}
+        # P1 can hold a defensive position and receive the same local
+        # support. Never add the human to order, assault or AI rosters.
+        holders=leaders
+        if player is not None and player.slot not in groups and player.owner not in leaders:
+            groups={**groups,player.slot:player}
+            holders={**leaders,player.owner:player}
+        else:player=None
         if (self.last is not None and frame<self.last) or (self.scene is not None and self.scene is not scene):
             self.__init__()
         gap=self.last is not None and frame-self.last>2*FPS
@@ -245,21 +252,28 @@ class Postures:
             contacts.setdefault(d.owner,set()).add(a.slot)
         guards={}
         support={}
-        from trait_range import first,within
-        for i,q in leaders.items():
-            if i in blocked or i in stunned or i in shocked or not is_general(q):continue
+        from trait_range import post_aid,within
+        for i,q in holders.items():
+            if (i in blocked or i in stunned or i in shocked or not q.count or q.sub
+                    or not is_general(q) or q.observed is not None and q.observed<=0):continue
             rule=order_trait(q.role)
             if not (rule.store or rule.ramp<20 or rule.guards):continue
             site=scene.base_at(q.x,q.z)
-            if ownership.get(site)!=q.team:continue
-            # A garrison is one formation. Field commanders take separate
-            # nearby general places. Exclude the provider from the latter.
-            candidates=[a for a in leaders.values() if a.owner!=i and a.owner<60 and a.count
-                        and a.owner not in blocked and a.owner not in stunned and a.owner not in shocked
-                        and a.team==q.team and within(q,a) and scene.base_at(a.x,a.z)==site and is_general(a)]
-            recipients={i,*(a.owner for a in first(q,candidates))}
-            if any(a.owner==60+site and a.team==q.team and a.count and within(q,a) for a in groups.values()):
-                recipients.add(60+site)
+            if site is None or ownership.get(site)!=q.team:continue
+            side=sides.get(i,q.team)
+            if sides.get(60+site,q.team)!=side:continue
+            guards_here=[a for a in groups.values() if a.owner==60+site and a.team==q.team
+                         and a.count and within(q,a) and scene.base_at(a.x,a.z)==site]
+            # Only 陳倉死守 targets the garrison exclusively. 鐵壁 and
+            # 臨危築壘 count it once against the same cap as a field army.
+            recipients=set()
+            if rule.store or rule.ramp<20:
+                candidates=[a for a in holders.values() if a.owner!=i and a.owner<60
+                            and a.owner not in blocked and a.owner not in stunned and a.owner not in shocked
+                            and a.team==q.team and sides.get(a.owner,a.team)==side
+                            and scene.base_at(a.x,a.z)==site and is_general(a)]
+                recipients=post_aid(q,candidates+guards_here,player=player)
+            if rule.guards and guards_here:recipients.add(60+site)
             for owner in recipients:
                 store,ramp,guards_pct=support.get((site,owner),(0,20,0))
                 support[site,owner]=(max(store,rule.store),min(ramp,rule.ramp),max(guards_pct,rule.guards))
@@ -292,6 +306,9 @@ class Postures:
             pct=g.update(frame,pos,reset,key in engaged,limits,store,ramp)
             if pct:self.defense[key]=1.+pct/100
             return g,pct,limits
+        if player is not None:
+            i=player.owner
+            defend(player,gates is None or i in blocked or i in stunned or i in shocked)
         for q in groups.values():
             if (60<=q.owner<80 and q.count and ownership.get(q.owner-60)==q.team):
                 defend(q,gates is None or q.owner in stunned or q.owner in shocked or q.owner in blocked)
@@ -410,6 +427,12 @@ class Postures:
                 support=support.get((g.site,i)),
                 surge_end=p.surge_end,phase=p.phase,order=p.order,combat=busy,encounter=encounter,
                 surge_active=i in surge,spirit=q.spirit+int(i in surge and not q.assault))
+            if general and '莽撞' in LABELS.get(q.role,()):
+                # Include actual incoming and outgoing squad links. Merely
+                # being within sight, taking attrition or tower fire is not
+                # engagement with a second field formation.
+                self.report[i]['opponents']=sorted({groups[j].owner for j in contacts.get(i,())
+                                                   if groups[j].owner<60})
         self.guards=guards
         self.posts=active
         # The field takes a fresh native snapshot each tick. A temporary

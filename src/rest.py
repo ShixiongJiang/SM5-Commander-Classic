@@ -3,11 +3,9 @@ from dataclasses import dataclass
 from math import hypot, floor, isfinite
 from balance import is_general, is_officer, ratings
 from personality import LABELS, profile
-from skills import surrounded
 
 CEILING=1000.
 HEAL_CAP=800.          # Standard current HP cap. Never lower pre-existing HP.
-WANGZUO_CAP=HEAL_CAP+150.  # 王佐 raises the ceiling, not the recovery budget.
 NORMAL_ALLOWANCE=800.  # Cumulative gains per officer. Further rest heals slowly.
 FPS=60
 WAIT=5*FPS
@@ -15,8 +13,7 @@ FIELD_RATE=5
 BASE_MULTIPLIER=3
 # Credit in 1/200 of a field HP unit keeps slow progress exact in both views.
 CREDIT_SCALE=200
-RELIEF_LIMIT=100.
-LONGDAN_LIMIT=150.
+LONGDAN_LIMIT=200.
 LONGDAN_HP=400.
 LONGDAN_RATE=2.       # 0.2% of maximum HP per second, including during combat.
 # Formation centres drift slightly as soldiers arrange themselves in idle positions.
@@ -47,7 +44,12 @@ def rest_rates(q,cmd):
     if tactics is not None:
         slow=round(slow*(100+tactics.reaction(q,'supply')-tactics.reaction(q,'strain'))/100)
         slow+=20*tactics.reaction(q,'reserve')
-    return friendly,FIELD_RATE*multiplier+bonus,slow
+    # 醫術 and 再起 share one rate modifier. Neither changes the cap or budget.
+    recovery=getattr(getattr(tactics,'gold',None),'recovery',{})
+    pct=recovery.get(q.slot,0) if friendly and q.owner not in getattr(tactics,'inactive',()) else 0
+    normal=FIELD_RATE*multiplier+bonus
+    if pct:return friendly,normal*(100+pct)/100,slow*(100+pct)/100
+    return friendly,normal,slow
 
 def contacts(groups,concealed=()):
     engaged=set()
@@ -75,7 +77,7 @@ class Tracking:
     last_tick:int
     native:float=0.
     credit:int=0
-    surrounded_since:int|None=None
+    regular:float=0.
     longdan_since:int|None=None
 
 class Recovery:
@@ -86,21 +88,20 @@ class Recovery:
         self.track={}
         self.report={}
         self.chiefs={}
-        self.wangzuo=set()
         self.ministry={}
-    def battlefield_aid(self,frame,groups,cmd,fighting,inactive,withdrawing):
-        """黃天 pulses on the healer's combat clock, never a target's arrival."""
-        from trait_range import within,distance
+    def battlefield_aid(self,frame,groups,cmd,inactive,withdrawing):
+        """黃天 uses the healer's clock, one patient per nearby allied formation."""
+        from trait_range import within,distance,first
         pulses={}
         clocks={}
+        sides=getattr(cmd,'affiliations',None) or getattr(getattr(cmd,'tactics',None),'affiliations',{})
         def available(q):
             return (is_general(q) and q.count and q.owner not in inactive and q.owner not in withdrawing
                     and q.owner not in getattr(cmd,'preparing',()) and not cmd.locked(q)
                     and ((q.observed is not None and 0<q.observed<=CEILING)
-                         if q.active&1 else q.actor==150))
+                         if q.active&1 else q.actor==150 and 0<q.hp<=CEILING))
         for source in groups.values():
-            if ('黃天' not in LABELS.get(source.role,()) or source.slot not in fighting
-                    or not available(source)):continue
+            if '黃天' not in LABELS.get(source.role,()) or not available(source):continue
             key=(source.team,source.owner,source.role)
             start,last=self.ministry.get(key,(frame,frame))
             if not 0<=frame-last<=2*FPS:start=frame
@@ -108,17 +109,23 @@ class Recovery:
                 start+=10*FPS
                 eligible=[]
                 for a in groups.values():
-                    if a.team!=source.team or not available(a) or not within(source,a):continue
+                    if (a.team!=source.team or a.owner==source.owner
+                            or sides.get(a.owner,a.team)!=sides.get(source.owner,source.team)
+                            or not available(a) or not within(source,a)):continue
                     current=a.observed if a.active&1 else a.hp
                     used=self.used.get(identity(a,self.chiefs.get(a.owner,-1)),0.)
                     if current<self.heal_cap(a) and normal_left(used,bool(a.active&1))>EPS:
-                        eligible.append((current,distance(source,a),a.slot))
-                if eligible:pulses[min(eligible)[2]]=20.
+                        eligible.append(a)
+                patients={}
+                for a in first(source,eligible,formations=True):
+                    rank=(a.observed if a.active&1 else a.hp,*distance(source,a))
+                    if a.owner not in patients or rank<patients[a.owner]:patients[a.owner]=rank
+                for _,_,slot in patients.values():pulses[slot]=20.
             clocks[key]=start,frame
         self.ministry=clocks
         return pulses
     def heal_cap(self,q):
-        return WANGZUO_CAP if (q.team,q.key) in self.wangzuo else HEAL_CAP
+        return HEAL_CAP
     def restore(self,amounts):
         for key,value in amounts.items():
             if isinstance(value,(int,float)) and isfinite(value) and value>=0:
@@ -127,19 +134,9 @@ class Recovery:
         fighting=contacts(groups)
         self.report={}
         self.chiefs.update({i:q.role for i,q in cmd.officers.items()})
-        # Resolve the army-wide passive from this frame's live officers, not
-        # the stage roster. Overlapping holders still grant the same ceiling.
         inactive=getattr(cmd.tactics,'inactive',())
         withdrawing=getattr(cmd,'withdrawing',())
-        sides={q.team for q in groups.values() if '王佐' in LABELS.get(q.role,())
-               and is_general(q) and q.count and q.owner not in inactive
-               and q.owner not in withdrawing and not cmd.locked(q)
-               and ((q.observed is not None and 0<q.observed<=CEILING)
-                    if q.active&1 else q.actor==150)}
-        self.wangzuo={(q.team,q.key) for q in groups.values()
-                       if q.team in sides and q.owner not in withdrawing and is_general(q)}
-        contact=contacts(groups,cmd.concealed) if getattr(cmd,'concealed',()) else fighting
-        pulses=self.battlefield_aid(frame,groups,cmd,contact,inactive,withdrawing)
+        pulses=self.battlefield_aid(frame,groups,cmd,inactive,withdrawing)
         seen=set()
         for q in groups.values():
             if not is_officer(q):continue
@@ -175,6 +172,7 @@ class Recovery:
                 t.last_tick=frame+wait
                 t.native=0.
                 t.credit=0
+                t.regular=0.
             if frame<t.last_tick:t.last_tick=t.since+wait
             idle=frame-t.since>=wait
             friendly,normal,slow=rest_rates(q,cmd)
@@ -187,7 +185,9 @@ class Recovery:
             upper=max(base,cap)
             room=min(upper-base,normal_left(spent,visible))
             native=0. if paused else min(room,max(0.,observed-base))
-            if idle:native=min(native,max(0.,normal-t.native))
+            if idle:
+                native=min(native,max(0.,normal+t.regular-t.native))
+                if not visible:native=floor(native+EPS)
             target=base+native
             # A single treatment per patient per tick. Consume the bandage
             # only after a successful HP write, even at an exhausted limit.
@@ -198,20 +198,10 @@ class Recovery:
             if treatment and not paused:
                 target+=max(0.,min(treatment,base+room-target))
             relief=self.relief.get(key,0.)
-            before_relief=target
-            rule=profile(q.role)
-            # Only the ordinary 膽力 trait requires encirclement.
-            independent=is_general(q) and rule.longdan
-            limit=LONGDAN_LIMIT if independent else RELIEF_LIMIT
-            under_pressure=(not paused and is_general(q) and rule.relief and not independent and not cmd.locked(q)
-                            and q.slot in fighting and surrounded(cmd.nearby[q.slot]))
-            if not under_pressure:t.surrounded_since=None
-            elif gap or t.surrounded_since is None:t.surrounded_since=frame
-            elif frame-t.surrounded_since>=5*FPS and not hurt and not switch:
-                target+=max(0.,min(10.,allowance_left(limit,relief,visible),base+room-target))
-                if target==before_relief:t.surrounded_since=frame
+            independent=is_general(q) and profile(q.role).longdan
             credited=t.native+native if idle else 0.
             credit=t.credit
+            regular=t.regular
             if idle and frame-t.last_tick>=FPS:
                 seconds=(frame-t.last_tick)//FPS
                 t.last_tick+=seconds*FPS
@@ -219,11 +209,15 @@ class Recovery:
                     if target>=upper-EPS:break
                     if target<base+room-EPS:
                         extra=cmd.tactics.reaction(q,'escortcare',True) if cmd.tactics else 0
-                        target=min(base+room,target+max(0.,normal+extra-credited))
+                        # Off-camera HP is integral. Carry the unspent fraction
+                        # into the next tick, including after a camera switch.
+                        amount=max(0.,regular+normal+extra-credited)
+                        regular=0. if visible else amount%1
+                        target=min(base+room,target+amount-regular)
                     elif credited<=EPS:
                         # Start INT-based rest on the next whole second.
                         # Fractional slow gains follow the officer across views.
-                        whole,credit=divmod(credit+slow,CREDIT_SCALE)
+                        whole,credit=divmod(credit+round(slow*100),CREDIT_SCALE*100)
                         target=min(upper,target+whole)
                     credited=0.
                 credited=0.
@@ -238,7 +232,8 @@ class Recovery:
             normal_target=target
             ticks=0
             if independent:
-                if paused or target>=LONGDAN_HP-EPS or relief>=LONGDAN_LIMIT-EPS:
+                # Match the whole HP thousandths shown by the game on both camera paths.
+                if paused or round(target)>=LONGDAN_HP or relief>=LONGDAN_LIMIT-EPS:
                     t.longdan_since=None
                 elif (gap or t.longdan_since is None or
                       (10 < target <= 11+EPS and change < -EPS and not rounding)):
@@ -258,17 +253,12 @@ class Recovery:
             if not paused and final>base+EPS:
                 ordinary=final-base
                 if independent and target>normal_target+EPS and final>normal_target+EPS:
-                    relief=min(limit,relief+final-normal_target)
+                    relief=min(LONGDAN_LIMIT,relief+final-normal_target)
                     ordinary=normal_target-base
-                    if limit-relief<.01:relief=limit
+                    if LONGDAN_LIMIT-relief<.01:relief=LONGDAN_LIMIT
                     self.relief[key]=relief
                     t.longdan_since+=ticks*FPS
-                    if final>=LONGDAN_HP-EPS:t.longdan_since=None
-                elif under_pressure and target>before_relief+EPS and final>before_relief+EPS:
-                    relief=min(limit,relief+final-before_relief)
-                    if limit-relief<EPS:relief=limit
-                    self.relief[key]=relief
-                    t.surrounded_since=frame
+                    if round(final)>=LONGDAN_HP:t.longdan_since=None
                 if ordinary>EPS:
                     spent+=ordinary
                     if abs(spent-NORMAL_ALLOWANCE)<.01:spent=NORMAL_ALLOWANCE
@@ -277,13 +267,14 @@ class Recovery:
             t.native=credited
             t.credit=credit if final<upper-EPS else 0
             remaining=normal_left(spent,visible)
+            t.regular=regular if remaining and final<upper-EPS else 0.
             rate=normal if remaining else slow/CREDIT_SCALE
             self.report[key]=dict(slot=q.slot,hp=round(final/10.,3),used=round(spent/10.,3),
                                   remaining=round(remaining/10.,3),rest=idle,slow=not remaining,
                                   friendly_base=friendly,heal_cap=cap/10.,
                                   rate=round(rate/10.,4) if idle and final<cap-EPS else 0.)
-            if rule.relief or independent:
-                self.report[key].update(relief=round(relief/10.,3),relief_limit=limit/10.,longdan=independent)
+            if independent:
+                self.report[key].update(relief=round(relief/10.,3),relief_limit=LONGDAN_LIMIT/10.,longdan=True)
         # Keep allowances across absences. A returning actor needs to rest again.
         for key in self.track.keys()-seen:
             del self.track[key]

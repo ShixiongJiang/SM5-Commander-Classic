@@ -167,12 +167,13 @@ class Betrayal:
                 self.rounding.pop((slot, 'soldier_damage'), None)
             if not (officer or soldiers):
                 continue
-            power = sum(engagement(a, cmd) * factors(a.team, a.spirit, morale, a.script_power, a.assault)[0]
+            power = sum(engagement(a, cmd, factors(a.team, a.spirit, morale, a.script_power, a.assault)[0])
                         for a in attackers)
-            defense = factors(d.team, d.spirit, morale, d.script_power, d.assault)[1]
+            defense = factors(d.team, d.spirit, morale, d.script_power, d.assault,
+                              one_heart=(d.team,d.owner) in cmd.one_heart)[1]
             # Same per-second scale as ordinary formation combat. Soldier
             # pulses use thousandths of each paying soldier's own HP.
-            raw = 15. * power / (REFERENCE * defense)
+            raw = 15. * power / REFERENCE
             if raw <= 0:
                 continue
             strike = Strike(tuple(a.slot for a in attackers), slot)
@@ -180,7 +181,7 @@ class Betrayal:
             self.strikes.append(strike)
             source = strike.sources[0]
             if officer:
-                damage = raw / (cmd.vitality(d) * cmd.defense_factor(d))
+                damage = raw / (cmd.vitality(d) * cmd.defense_factor(d, dm=defense))
                 if not d.active & 1:
                     exact = self._remote(strike, contacts, 'officer_damage', damage)
                     skills.rounding[slot] = d.key, round(exact), exact - round(exact)
@@ -189,7 +190,7 @@ class Betrayal:
                 skills.special_hits.add(slot)  # Clocked settlement, no additional native hit needed.
                 officers.add(formation)
             if soldiers:
-                damage = raw / (cmd.escort(d).durability * cmd.defense_factor(d, officer=False))
+                damage = raw / (cmd.escort(d).durability * cmd.defense_factor(d, officer=False, dm=defense))
                 if not d.active:
                     count = soldier_count(d)
                     unit = 1000. * max(1, count + d.full - d.count) / d.capacity

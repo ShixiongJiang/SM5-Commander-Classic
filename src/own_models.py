@@ -27,6 +27,7 @@ from officer_edits import look as edited_look
 from orders import log
 from more_models import capacity,ENTRIES,MORE,ANIM_OWNER,NORMAL_ANIM
 import siege
+import more_models
 
 TABLE,ROW,COUNT=0x76bc88,72,467
 BODIES,BODY_TAG,BODY_FILES=0x768688,0x71fee0,933
@@ -42,6 +43,9 @@ MOUNTS=range(60,65)           # loaded for every stage
 SHARED_SKINS=16               # costumes of mounts and common props, same in every recorded stage
 SPARE,SPARE_SKINS,SPARE_PAIRS=1,4,1   # entries left unused
 MOTIONS,WEAPONS,VOICES=30,27,24
+STOCK_LIMITS=(MOTIONS,WEAPONS)
+# Budget only the slots proven available in this particular game process.
+# The expanded loader and the larger animation pool must both be ready.
 # The temporary lists are smaller than the final caches. NPC weapons use
 # the first grade on stand-ins. Each human uses a motion slot but no NPC
 # weapon slot. One spare motion can be made by sharing the two ordinary
@@ -49,6 +53,21 @@ MOTIONS,WEAPONS,VOICES=30,27,24
 # Never fold cavalry, archers, weapons or officers into a foot troop set.
 FOOT={r+shift for r in (352,354,366,367) for shift in (0,30,60,90)}
 ORDINARY={pack(b,w,w) for b,w in ((41,41),(42,42),(43,43),(44,44),(45,41),(45,46),(46,41))}
+
+# Shared animation banks on this edition. Rounded-up KiB of clips
+# including their 16-byte headers. Charge each shared bank just once.
+BANKS=(({7,40},3462),({15,38},4780),({17,25,32,45},4808),({18,26,31},3729),
+       ({19,21,24,27,33},3948),({20,23,28,30},4626),({22,29,36},4200),({34,37,46},4583))
+
+def motion_bytes(motions):
+    # Mandatory motion 56, and room for the player's extra motion (Xiao Qiao).
+    active=motions|{39,56}
+    base=sum(INDEX[1190+i][0] for i in active)
+    return base+7*1024**2+1024*sum(k for keys,k in BANKS if keys & active)
+
+def motion_room(motions,limits):
+    return (len(motions)<=limits[0] and (limits==STOCK_LIMITS or
+            motion_bytes(motions)<=125*1024**2))
 
 def key(table,role,off):
     return struct.unpack_from('<I',table,ROW*role+off)[0]
@@ -133,7 +152,7 @@ def weapon_key(role,family,grades):
     # first grade. Direct Musou NPCs keep the grade chosen for their slot.
     return 3*family+(grades.get(role,0) if role<41 else 0)
 
-def custom_plan(table,units,players,slots,weapons_used,requests,grades,baseline):
+def custom_plan(table,units,players,slots,weapons_used,requests,grades,baseline,limits=STOCK_LIMITS):
     """Reserve complete outfits without displacing the normal roster.
 
     Keep the old resources in the budget, including rarer generic variants.
@@ -143,6 +162,7 @@ def custom_plan(table,units,players,slots,weapons_used,requests,grades,baseline)
     present={r for r,_ in units}
     users=set(range(465,465+players))
     if any(key(table,r,16)>=65 for r in users):return {}
+    weapon_cap=limits[1]
     listed={(key(table,r,12),v) for r,v in units if key(table,r,12)<72}
     skins={(b,0 if b<41 else v) for b,v in listed}
     bodies={b for b,_ in listed}|set(MOUNTS)|{key(table,r,12) for r in users if key(table,r,12)<72}
@@ -162,7 +182,7 @@ def custom_plan(table,units,players,slots,weapons_used,requests,grades,baseline)
         if (len(bodies|{body})>slots-SPARE or len(listed|colors)+players>PAIRS-SPARE_PAIRS
                 or body<41 and len(specials|{body})>LIMIT
                 or len(skins|costumes)+SHARED_SKINS>SKIN_SLOTS-SPARE_SKINS
-                or len(motions|{motion})>MOTIONS or len(weapons|{weapon})>WEAPONS):continue
+                or not motion_room(motions|{motion},limits) or len(weapons|{weapon})>weapon_cap):continue
         bodies.add(body)
         if body<41:specials.add(body)
         listed.update(colors)
@@ -172,18 +192,37 @@ def custom_plan(table,units,players,slots,weapons_used,requests,grades,baseline)
         picked[alias]=desired
     return picked
 
-def gear_plan(table,stock,units,players,counts,pairs):
+def company_priority(sc):
+    """Real officer IDs from verified P1 attachments, in deployment order.
+
+    A crowded map can put several of them in a borrowed row. The player
+    descriptor itself (465) does not list the soldiers or their leaders.
+    """
+    roster=getattr(sc,'roster',{})
+    ranks={}
+    for child,parent in getattr(sc,'linked',{}).items():
+        if parent!=0:continue
+        for role in roster.get(child,())[12::2]:
+            if 0<=role<41 and role in sc.models:
+                ranks.setdefault(role,len(ranks))
+    return ranks
+
+def gear_plan(table,stock,units,players,counts,pairs,priority=None,limits=STOCK_LIMITS):
     """Select complete motion/weapon pairs using the exact stage roster."""
     present={r for r,_ in units}
     users=set(range(465,465+players))
     if any(key(table,r,16)>=65 for r in users):return {},set()
     motions={key(table,r,16) for r in present|users if key(table,r,16)<65}
     families={key(table,r,20) for r in present}
+    move_cap,weapon_cap=limits
     weapons=counts[1]
     picked={}
     foot=set()
-    if len(motions)!=counts[0] or len(motions)>MOTIONS or weapons>WEAPONS:return picked,foot
-    for alias,role in sorted(pairs.items(),key=lambda pair:pair[1]):
+    if len(motions)!=counts[0] or len(motions)>move_cap or weapons>weapon_cap:return picked,foot
+    # Reserve complete motion/weapon sets for player companions first.
+    # Keep pre-paired kits intact and use the old order for all other NPCs.
+    rank=priority or {}
+    for alias,role in sorted(pairs.items(),key=lambda pair:(rank.get(pair[1],len(rank)),pair[1])):
         if alias not in present or role in present or not 0<=role<41<=alias<326:continue
         if (key(table,alias,0)!=alias or key(table,alias,12)!=role or
                 key(stock,role,0)!=role or key(stock,role,12)!=role or
@@ -195,13 +234,14 @@ def gear_plan(table,stock,units,players,counts,pairs):
         # Preserve the original equipment as a usable fallback. The four
         # generic families are also used by the normal support squads.
         if not 41<=key(stock,alias,16)<65 or not 41<=key(stock,alias,20)<58:continue
-        if family not in families and weapons>=WEAPONS:continue
-        if motion not in motions and len(motions)>=MOTIONS:
+        if family not in families and weapons>=weapon_cap:continue
+        if motion not in motions and not motion_room(motions|{motion},limits):
             if not {48,50}<=motions:continue
             group={r for r in present if key(table,r,16)==48}
             if not group or not group<=FOOT or any(
                     key(stock,r,20)!=47 or equipment(table,r)!=equipment(stock,r) or
                     key(stock,r,16)!=48 or key(table,r,0)!=key(stock,r,0) for r in group):continue
+            if not motion_room((motions-{48})|{motion},limits):continue
             foot=group
             motions.remove(48)
         motions.add(motion)
@@ -281,6 +321,7 @@ class OwnModels:
         self.foot=set()
         self.stage=None
         self.verify=None
+        self.kit_waiting=False
         self.fresh=True        # look once for references an earlier helper left
         self.told=None         # one line for each load
         self.checked=False     # loaded bodies compared and counted for this load
@@ -350,7 +391,7 @@ class OwnModels:
             for r in FOOT:
                 if equipment(self.stock,r)==pack(48,47) and equipment(table,r)==pack(50,47):
                     self.foot.add(r)
-    def equip(self,g,p,sc,pairs,found,still,requests):
+    def equip(self,g,p,sc,pairs,found,still,requests,priority):
         units=found[0]
         players=siege.u32(g,STATE+0x1f0)
         if players not in (1,2) or len(self.stock)!=ROW*COUNT:return
@@ -359,10 +400,18 @@ class OwnModels:
         roster=g.read(p+ROLES,16+len(units)*4)
         if (len(roster)!=16+len(units)*4 or roster[:12]!=pack(p+ROLES+16,COUNT,len(units)) or
                 [(n&65535,n>>16&255) for n, in struct.iter_unpack('<I',roster[16:])]!=units):return
+        # On 201 the player roster is present several polls before the
+        # animation pool starts. The body has already been installed. Keep
+        # the descriptor eligible for another pre-load poll until size is known.
+        if more_models.kit_pending(g):
+            self.kit_waiting=True
+            return
+        limits=more_models.kit_capacity(g)
         def safe():
             return (still() and g.read(p+ROLES,len(roster))==roster and
                     siege.u32(g,STATE+0x1f0)==players and
-                    g.read(TABLE+465*ROW,2*ROW)==table[465*ROW:])
+                    g.read(TABLE+465*ROW,2*ROW)==table[465*ROW:]
+                    and (limits==STOCK_LIMITS or more_models.kit_capacity(g)==limits))
         # Catch a late helper or a disabled extension. On the crowded 201
         # siege roster keep the launcher's pre-paired kit but avoid adding
         # two large banks to the stock animation region. Count player slots.
@@ -373,7 +422,7 @@ class OwnModels:
             log(f'Officer kits {sc.index}: original 95 MiB animation pool, keeping stock NPC pairs for player room')
             picked,foot={},set()
         else:
-            picked,foot=gear_plan(table,self.stock,units,players,found[4],pairs)
+            picked,foot=gear_plan(table,self.stock,units,players,found[4],pairs,priority,limits)
         # A full roster must never need the extra slot until every affected
         # foot troop has switched. A read or write fault rolls back the set.
         for r in sorted(foot):
@@ -401,7 +450,7 @@ class OwnModels:
             for a in requests:
                 body=pack(self.set[a][1]) if a in self.set else appearance(self.stock,a)[:4]
                 baseline[a]=body+equipment(self.stock,self.armed.get(a,a))
-            outfits=custom_plan(staged[1],units,players,capacity(g),staged[4][1],requests,grades,baseline)
+            outfits=custom_plan(staged[1],units,players,capacity(g),staged[4][1],requests,grades,baseline,limits)
             for alias,desired in outfits.items():
                 if not safe():return
                 if (g.read(TABLE+alias*ROW,4)!=pack(alias) or
@@ -421,8 +470,13 @@ class OwnModels:
         if not pairs:return
         fallback=[name(role) for alias,role in pairs.items() if
                   g.read(self.cell(alias),12)!=self.stock[role*ROW+12:role*ROW+24]]
+        if priority:
+            ready=[name(role) for alias,role in pairs.items() if role in priority
+                   and g.read(self.cell(alias),12)==appearance(self.stock,role)]
+            log(f'Player company kits {sc.index} paired {ready}')
         log(f'Officer kits {sc.index} paired {len(pairs)-len(fallback)}/{len(pairs)}'
             +(' (shared infantry motion)' if self.foot else '')
+            +(f' (expanded slots {limits[0]} motions, {limits[1]} weapons)' if limits!=STOCK_LIMITS else '')
             +(', fallback '+', '.join(fallback) if fallback else ''))
     def verify_gear(self,g):
         if not self.verify or not siege.u32(g,FRAME):return
@@ -474,6 +528,7 @@ class OwnModels:
             +(', missing '+', '.join(missing) if missing else ''))
     def poll(self,g):
         # Never let a reading fault reach the combat loop.
+        self.kit_waiting=False
         try:self.step(g)
         except Exception:
             if time.monotonic()>=self.quiet:
@@ -537,6 +592,8 @@ class OwnModels:
         units,table,bodies,skins,lists,listed=found
         present={r for r,_ in units}
         rest=[(alias,role) for alias,role in wanted.items() if alias in present and alias not in self.set]
+        priority=company_priority(sc)
+        if priority:rest.sort(key=lambda pair:priority.get(pair[1],len(priority)))
         own=len({struct.unpack_from('<I',table,r*ROW+12)[0] for r in present}&set(range(41)))
         slots=capacity(g)      # what the table will be given when it is set up
         room=min(slots-SPARE-len(bodies),SKIN_SLOTS-SPARE_SKINS-skins,PAIRS-SPARE_PAIRS-listed,LIMIT-own)
@@ -553,7 +610,7 @@ class OwnModels:
                 self.set[alias]=(body,role)
                 done.append(role)
         if self.stage is None and (present.intersection(pairs) or present.intersection(requests)):
-            self.equip(g,p,sc,pairs,found,still,requests)
+            self.equip(g,p,sc,pairs,found,still,requests,priority)
         state=(sc.index,tuple(sorted(self.set)),len(rest)-len(done))
         if state!=self.told and (rest or self.set):
             self.told=state
@@ -563,7 +620,7 @@ class OwnModels:
                 +(f', general body kept for {left}' if left else '')
                 +f'. Bodies {len(bodies)+len(done)}/{slots}, costumes {skins+len(done)}/{SKIN_SLOTS}, '
                 +f'body and colour pairs {listed+len(done)}/{PAIRS}, officers with their own body {own+len(done)}/{LIMIT}')
-            use=((len(bodies)+len(done),slots),(listed+len(done),PAIRS),*zip(lists,(MOTIONS,WEAPONS,VOICES)))
+            use=((len(bodies)+len(done),slots),(listed+len(done),PAIRS),*zip(lists,(*more_models.kit_capacity(g),VOICES)))
             over=[f'{label} {n}/{limit}' for label,(n,limit) in zip(('bodies','body and colour pairs','motion sets','weapons','voices'),use) if n>limit]
             if over:
                 log(f'Own models {sc.index}: this stage asks for more than the game holds. '+', '.join(over)

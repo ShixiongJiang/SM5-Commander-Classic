@@ -6,13 +6,16 @@ For the actual windup, the skip-contact flag belongs to animation 420. For
 in the attacker's two per-swing contact sets. A shared walk/idle animation
 must never grant immunity to other users of the same model.
 """
+from math import dist,isfinite
 from struct import Struct
 from charge_player import player_charge
+from combat_horses import ACTORS,LINK,POSITION
 from balance import brace_chance,is_general,is_officer
 from specialties import unrivalled_block
 
 WORD=Struct('<I')
 HEADER=Struct('<9I')
+PAIR=Struct('<ff')
 WINDUP=420
 BLOCK=0x10
 CONTACTS=(0,24)
@@ -53,11 +56,93 @@ def same_actor(field,row,motion,desc):
             and word(data,0x114)==field.p+0x32200+slot*44
             and word(data,0x124)==desc and 0<word(data,0xcc)<=word(data,0xc8))
 
+def _player_stamp(field):
+    # The middle word carries mutable flags. The actor ID and packed
+    # movement key match the stamp used by Player.identity().
+    data=field.g.read(field.a-0x5e0+4,12)
+    if data and len(data)==12 and data[4]&1 and any(data[:4]):
+        return bytes(data[:4]+data[8:])
+
+def player_contact(field,cmd,row,*,stamp=None,landed=False):
+    """Require a personal lock before a roll. A landed sweep has its own victim bit."""
+    slot,q,k,ident,_=row
+    dst=getattr(cmd,'player_officer',None)
+    if (not dst or dst.owner!=0 or dst.team!=0 or dst.actor!=0 or not is_general(dst)
+            or not 1<=slot<150 or q.team!=1 or not q.active&(1<<k)):return False
+    read=field.g.read
+    pool=field.ai-0x2d00+ACTORS
+    # +76 is only a candidate. A squad order targeting P1 also says
+    # nothing about which opponent a particular soldier is striking.
+    npc=read(pool+144*slot,132)
+    if (not npc or len(npc)!=132 or word(npc,128)&0x8000003!=3
+            or npc[56:64]!=LINK.pack(slot,field.ai+176*q.slot)
+            or read(pool+56,8)!=LINK.pack(0,field.ai+176*dst.slot)):return False
+    lock=word(npc,72)
+    if lock!=pool:
+        # The engine can keep another soldier selected while the weapon
+        # clips P1. Only a real hit marker may bypass the P1 lock check.
+        offset=lock-pool
+        if (not landed or not 0<offset<144*150 or offset%144
+                or offset==144*slot):return False
+    body=read(field.a-0x5e0,0x150)
+    if (not body or len(body)!=0x150 or word(body,0)!=0x71fa64 or not body[8]&1
+            or word(body,0x38)&0xffff or word(body,0x58)==WINDUP or body[0xe8]&0x20
+            or word(body,0x14c)!=0x7b5898+0x7c):return False
+    if stamp is not None and body[4:8]+body[12:16]!=stamp:return False
+    maximum,hp=PAIR.unpack_from(body,0x100)
+    pos=POSITION.unpack_from(npc)
+    player=POSITION.unpack_from(body,20)
+    if not 0<hp<=maximum<=20000 or any(not (0<x<96000 and 0<z<96000 and -20000<y<40000)
+                                       for x,y,z in (pos,player)):return False
+    reach=q.reach if landed else min(q.reach,400 if not k and is_general(q) else 800)
+    if not 0<dist(pos,player)<=reach:return False
+    actor=read(field.a+728*slot,0x150)
+    if (not actor or len(actor)!=0x150 or word(actor,0x38)&0xffff!=slot or actor[0xe8]&0x20
+            or word(actor,0x14c)!=field.p+0x32200+44*slot):return False
+    mx,current=PAIR.unpack_from(actor,0x100)
+    return (0<current<=mx==ident[-1] and field.actor_ok(slot,q,ident)
+            and field.good() and cmd.player_valid())
+
+def player_hit(field,cmd,row,ab):
+    """One key per native P1 melee impact for settling observed HP loss.
+
+    A live target lock alone does not prove a strike. Neither does a contact
+    marked by this guard. Both native per-swing sets describe the same hit.
+    """
+    slot,old,k=row[:3]
+    off=slot*728
+    if not (1<=slot<150 and old.team==1 and ab and len(ab)>=off+728):return
+    motion=word(ab,off+0x58)
+    if not 320<=motion<512 or motion==WINDUP:return
+    swing=word(ab,off+0x34)
+    desc=word(ab,off+0x15c)
+    if not (valid(swing) and valid(desc) and linked(field,ab,slot)):return
+    src=cmd.groups.get(old.slot)
+    if not src or src.key!=old.key or src.team!=1:return
+    key=(field.a+off,bytes(ab[off:off+8]),motion,desc,swing)
+    guard=field.charge_guard
+    if (guard.player_rolls.get((key,old.key,k))
+            or any((*key,swing+o,1) in guard.contacts for o in CONTACTS)):return
+    hit=field.g.read(swing,48)
+    if not hit or len(hit)!=48 or not any(hit[o]&1 for o in CONTACTS):return
+    table=descriptor(field.g,desc)
+    if not table:return
+    flags=field.g.read(table[2]+64*(motion-320),4)
+    if not flags or len(flags)!=4 or word(flags,0)&0x2070 not in (0x10,0x40,0x50):return
+    stamp=_player_stamp(field)
+    if not (stamp and player_contact(field,cmd,row,stamp=stamp,landed=True)
+            and guard.same_swing(field,key)):return
+    live=field.g.read(swing,48)
+    if live and len(live)==48 and any(live[o]&1 for o in CONTACTS):
+        return (*key,old.key,k,stamp)
+
 class ChargeGuard:
     def __init__(self):
         self.windups=set()
         self.contacts=set()
         self.rolls={}
+        self.player_rolls={}
+        self.player_checks={}
         self.pending=None
 
     @property
@@ -118,18 +203,22 @@ class ChargeGuard:
                 if not same_actor(field,target,word(ab,728*j+0x58),word(ab,728*j+0x15c)):continue
                 self.mask(field,(actor,ab[off:off+8],motion,desc,swing),j,keep)
 
-    def mask(self,field,swing_key,j,keep):
+    def mask(self,field,swing_key,j,keep,*,player=None):
         bit=1<<(j%8)
         marked=0
         for offset in CONTACTS:
             addr=swing_key[4]+offset+j//8
             key=(*swing_key,addr,bit)
             current=field.g.read(addr,1)
-            if (not current or len(current)!=1 or not field.good()
-                    or not self.same_swing(field,key)):continue
+            if not current or len(current)!=1:continue
+            if player and not current[0]&bit:
+                cmd,row,stamp=player
+                if j!=0 or not player_contact(field,cmd,row,stamp=stamp):continue
+            if not field.good() or not self.same_swing(field,key):continue
             keep.add(key)
             if not current[0]&bit and self.change(field,'charge_contact',addr,current,bit):
                 self.contacts.add(key)
+                if player:self.player_checks[key]=(cmd.player_valid,stamp)
                 marked+=1
         return marked==len(CONTACTS)
 
@@ -228,6 +317,72 @@ class ChargeGuard:
                     if self.mask(field,key,j,keep):
                         totals['brace_masks']=totals.get('brace_masks',0)+1
 
+    def player_brace(self,field,ab,rows,cmd,keep):
+        # P1 has no NPC post-hit pass. Combine evasion and 勇 here, before
+        # contact, and keep both wins and misses for the life of each swing.
+        prior,self.player_rolls=self.player_rolls,{}
+        dst=getattr(cmd,'player_officer',None)
+        ready=dst and is_general(dst) and cmd.player_damage
+        if ready:
+            battle=cmd.battle
+            ready=(dst.owner not in cmd.withdrawing and not cmd.locked(dst)
+                   and (not battle or dst.slot in battle.active))
+        if not ready and not prior:return
+        stamp=None
+        sources={}
+        for row in rows:
+            slot,old,k,_,stats=row
+            if not slot or old.team!=1:continue
+            off=slot*728
+            motion=word(ab,off+0x58)
+            if not light_motion(motion):continue
+            swing=word(ab,off+0x34)
+            desc=word(ab,off+0x15c)
+            key=(field.a+off,bytes(ab[off:off+8]),motion,desc,swing)
+            pair=(key,old.key,k)
+            if pair in prior:self.player_rolls[pair]=prior[pair]
+            if not ready or prior.get(pair) is False:continue
+            if stamp is None:
+                stamp=_player_stamp(field)
+                if not stamp:
+                    ready=False
+                    continue
+            if pair in prior and prior[pair]!=(dst.key,stamp):continue
+            src=cmd.groups.get(old.slot)
+            if (not src or src.key!=old.key or src.team!=1 or not valid(swing)
+                    or not linked(field,ab,slot) or not player_contact(field,cmd,row,stamp=stamp)
+                    or not self.same_swing(field,key)):continue
+            table=descriptor(field.g,desc)
+            if not table:continue
+            flags=field.g.read(table[2]+64*(motion-320),4)
+            if not flags or len(flags)!=4 or word(flags,0)&0x2070!=0x10:continue
+            if pair in prior:
+                self.mask(field,key,0,keep,player=(cmd,row,stamp))
+                continue
+            # Do not acquire a partially marked native contact later on.
+            self.player_rolls[pair]=False
+            hit=field.g.read(swing,48)
+            if not hit or len(hit)!=48 or any(hit[o]&1 for o in CONTACTS):continue
+            # With no P1 escort_parts entry, weight only the actual locked
+            # actors by their attack. Followers of a squad share one draw.
+            attack=PAIR.unpack(stats)[0]
+            if not isfinite(attack) or attack<=0:continue
+            source=src.slot if not k and is_officer(src) else ('soldiers',src.slot)
+            part=sources.setdefault(source,[0.,[]])
+            part[0]+=attack
+            part[1].append((pair,row))
+        if not sources:return
+        bonus=unrivalled_block(cmd.player_solo[0]) if cmd.player_solo else 0.
+        dodge=min(.24,battle.get(dst,'evade')/100.) if battle else 0.
+        if not bonus and not dodge and not brace_chance(dst.role):return
+        parts={source:v[0] for source,v in sources.items()}
+        selected=field.combat.select_block(dst,parts,cmd.groups,True,dodge,bonus)
+        # None is a successful evasion of the whole light volley.
+        for source in (sources if selected is None else selected):
+            for pair,row in sources[source][1]:
+                self.player_rolls[pair]=(dst.key,stamp)
+                self.mask(field,pair[0],0,keep,player=(cmd,row,stamp))
+
     @staticmethod
     def same_swing(field,key):
         actor,model,motion,desc,swing=key[:5]
@@ -245,11 +400,13 @@ class ChargeGuard:
         for key in tuple(self.contacts):
             if key in contacts:continue
             addr,bit=key[-2:]
-            if self.same_swing(field,key):
+            check=self.player_checks.get(key)
+            if (not check or (_player_stamp(field)==check[1] and check[0]())) and self.same_swing(field,key):
                 old=read(addr,1)
                 if not old:continue
                 if old[0]&bit and not self.change(field,'charge_contact',addr,old,bit):continue
             self.contacts.discard(key)
+            self.player_checks.pop(key,None)
         for key in tuple(self.windups):
             if key in windups:continue
             desc,header,addr,tail=key
@@ -278,6 +435,10 @@ class ChargeGuard:
                     if self.windup(field,desc,field.a+slot*728,row,keep):continue
                 victims.append(row)
             if victims:self.swings(field,ab,rows,victims,contacts)
-        if cmd is not None:self.brace(field,ab,rows,cmd,contacts)
-        else:self.rolls.clear()
+        if cmd is not None:
+            self.brace(field,ab,rows,cmd,contacts)
+            self.player_brace(field,ab,rows,cmd,contacts)
+        else:
+            self.rolls.clear()
+            self.player_rolls.clear()
         self.clear(field,keep,contacts)

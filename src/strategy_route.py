@@ -8,7 +8,7 @@ from functools import lru_cache
 from math import dist
 from types import SimpleNamespace
 
-from retreat_route import allowed, cell, centre, exits, gate_key, path
+from retreat_route import DROP_RANGE, allowed, cell, centre, exits, gate_key, path
 from stratagems import FPS, valid_point
 from vision import gate_limit
 
@@ -44,7 +44,7 @@ def downhill_step(scene, start, goal, gates, held, node):
             or _node(scene.grid, cell(start)) != node):
         return False
     try:
-        for p in _steps(scene, gates, held, cell(start), cell(goal))[:3]:
+        for p in _steps(scene, gates, held, cell(start), cell(goal))[:DROP_RANGE]:
             other = _node(scene.grid, p)
             if other != node:
                 return _drop(scene.area, node, other)

@@ -6,6 +6,7 @@ from war_game import CPU,DUAL,FPS
 from factions import cpu_side, native_side, three_way, hostile_army, opponents_of, enemies_bases
 from wall_assault import storm,garrison,next_guide
 from field_commander import Offensive,RETREAT_HP
+import last_pursuit
 from story_ai import reserved_adviser
 from story_control import story_locked
 from march_contact import chief, nearby, siege_contacts
@@ -358,7 +359,7 @@ def manage(c,folder):
             stop.update(committed_orders(c,commander,rows))
             if f<getattr(clock,'rescue_after',0):continue
             clock.rescue_after=f+12
-            if commander.retreat(c,rows):
+            if last_pursuit.pursue(c,commander,rows,stop) or commander.retreat(c,rows):
                 if third:c.next_cpu=3-side
                 return
     rear={i for side in (0,*sides) if (i:=reserved_adviser(c,side)) is not None}

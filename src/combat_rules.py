@@ -1,14 +1,14 @@
 """Commander-mode formation combat in game time. The camera is intentionally absent."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import damage_share
-from balance import (OFFICER_HP_MULTIPLIER,is_deputy,is_general,is_officer,soldier_count,level,
+from balance import (OFFICER_HP_MULTIPLIER,is_deputy,is_general,is_officer,soldier_count,level,soften_defense,contact_roster,
                      brace_chance,BRACE_RECOVERY,AVOIDANCE_LIMIT,ratings,factor,SUPPORT_RADIUS,SUPPORT_HEIGHT)
 from random import random
 from math import hypot,floor,ceil
 from collections import defaultdict,deque
 from personality import TIER
 from gold_fire import fireproof
-from specialties import LastStand,challengers,unrivalled_block,UNRIVALLED_BLOCK_LIMIT,PARRY,exchange_bonus,might,officer_base,ARRAY_WARD
+from specialties import LastStand,challengers,unrivalled_block,UNRIVALLED_BLOCK_LIMIT,PARRY,exchange_bonus,might,officer_base,ARRAY_WARD,fierce
 
 def native_finish(hp):
     """The game owns the last 1% on the common 1000-point bar."""
@@ -23,9 +23,10 @@ def native_ward(cmd,q,actor,*,officer=False):
         from skills import SPECIAL,FIRE
         return tactics.reduce_skill(SPECIAL,caster,q,skill=FIRE)/100.
     if fireproof(tactics,q):return 1.
-    if q.slot in getattr(getattr(cmd,'battle',None),'protected',()):
-        return ARRAY_WARD/100.
-    return min(35,tactics.reaction(q,'canopy'))/100. if caster and tactics else 0.
+    gold=getattr(tactics,'gold',None)
+    ward=gold.fire_guard.get((q.team,q.owner),0) if gold else 0
+    if q.slot in getattr(getattr(cmd,'battle',None),'protected',()):ward=max(ward,ARRAY_WARD)
+    return max(ward,min(35,tactics.reaction(q,'canopy')) if caster and tactics else 0)/100.
 
 @dataclass(frozen=True)
 class Group:
@@ -81,17 +82,33 @@ def morale_factors(delta):
     if delta<0:ratio=1./ratio
     return ratio**_ATTACK_SHARE,ratio**_DEFENSE_SHARE
 
-def factors(team,spirit,morale,script_power=0,assault=False):
+def factors(team,spirit,morale,script_power=0,assault=False,*,one_heart=False):
     if assault:
         spirit=min(spirit,SCRIPT_SPIRIT+int(script_power==SCRIPT_SPIRIT))
     elif spirit!=SCRIPT_SPIRIT or script_power!=SCRIPT_SPIRIT:
         spirit=min(NEUTRAL_SPIRIT,spirit)
     attack,defense=morale_factors(morale[team]-morale[1-team])
     attack*=1.+ATTACK_WEIGHT*(ATTACK[spirit]-1.)
-    defense*=1.+DEFENSE_WEIGHT*(DEFENSE[spirit]-1.)
+    spirit_defense=1.+DEFENSE_WEIGHT*(DEFENSE[spirit]-1.)
+    # Apply before multiplication so a positive spirit or morale bonus
+    # cannot hide the penalty from the other source.
+    if one_heart:
+        defense=soften_defense(defense)
+        spirit_defense=soften_defense(spirit_defense)
+    defense*=spirit_defense
     return attack,defense
 
 def victim(q):return (q.owner,q.slot) if q.sub else q.owner
+
+def actor_power(cmd,q,mods,role,officer,raw,morale):
+    """Apply the same multiplier curves as distant combat, after initialization."""
+    am,dm=factors(q.team,q.spirit,morale,q.script_power,q.assault,
+                  one_heart=(q.team,q.owner) in cmd.one_heart)
+    ready=cmd.readiness(q)
+    damage=cmd.attack_factor(q,mods,officer=officer,role=role,am=am)
+    atk,defense=raw
+    return (max(1.,atk*damage*ready),
+            max(1.,defense*cmd.armor_factor(q,officer=officer,dm=dm,role=role)))
 
 # Keep the space occupied by a soldier independent of their damage contribution.
 FRONTAGE_SHARE=.05575
@@ -150,8 +167,12 @@ def frontage(groups,cmd=None):
         cmd.unrivalled=challengers(groups,cmd)
     inactive=getattr(getattr(cmd,'tactics',None),'inactive',())
 
-    for a in groups.values():
-        d=groups.get(a.target)
+    # A native lock competes for the same attack space as an NPC. Never
+    # send that contact to rates(), which would invent a second hit.
+    participants=contact_roster(groups,cmd)
+    native_links={}
+    for a in participants.values():
+        d=participants.get(a.target)
         if (not d or not d.count or not a.count or a.team==d.team or
                 not level(cmd,a,d) or hypot(a.x-d.x,a.z-d.z)>a.reach or
                 (cmd and cmd.locked(a))):continue
@@ -162,17 +183,27 @@ def frontage(groups,cmd=None):
             bows=cmd.ranged_fraction(a)
             size=melee*int(is_officer(a))+soldier_count(a)*FRONTAGE_SHARE*((1-bows)*melee+bows*fire)
         if size<=0:continue
-        k=d.team,d.owner
-        loads[k]+=size/(1.+20*FRONTAGE_SHARE)
-        links[a.slot]=d.slot
+        if a.slot not in groups or d.slot not in groups:
+            native_links[a.slot]=d.slot
+        else:
+            k=d.team,d.owner
+            loads[k]+=size/(1.+20*FRONTAGE_SHARE)
+            links[a.slot]=d.slot
         if cmd:
             if is_officer(a):officers[d.slot].append((cmd.attack(a),1))
             melee=soldier_count(a)*(1.-cmd.ranged_fraction(a))
             if melee>0:infantry[d.slot].append((cmd.melee_power(a),melee))
     if cmd:
+        power_links=links | native_links if native_links else links
         factors={j:(shared_efficiency(officers[j],OFFICER_FREE),shared_efficiency(infantry[j],MELEE_FREE))
-                 for j in set(links.values())}
-        cmd.attacker_scales={i:factors[j] for i,j in links.items()}
+                 for j in set(power_links.values())}
+        cmd.attacker_scales={i:factors[j] for i,j in power_links.items()}
+        # 調度守軍 recovers part of the melee loss for the chosen garrison.
+        # All attackers still contribute to the original crowding calculation.
+        for i,pct in getattr(getattr(cmd,'battle',None),'guard_rotation',{}).items():
+            if i in power_links:
+                general,melee=cmd.attacker_scales[i]
+                cmd.attacker_scales[i]=general,melee+(1.-melee)*pct/100.
     scales=dict.fromkeys(loads,1.)
     return scales,links,dict(loads)
 
@@ -226,15 +257,15 @@ class Soldiers:
     def applied(self,slot,hp):
         self.previous[slot]=(self.previous[slot][0],hp)
 
-def engagement(q,cmd):
+def engagement(q,cmd,am=1.):
     # Consider only soldiers in this attacking squad, including followers
     # in the officer's own slot. Local bystanders add no direct damage.
     count=soldier_count(q)
     officer=is_officer(q)
-    if not cmd:return int(officer)+count*SOLDIER_SHARE
-    personal=cmd.attack(q) if officer else 0.
+    if not cmd:return am*(int(officer)+count*SOLDIER_SHARE)
+    personal=cmd.attack(q,am=am) if officer else 0.
     if not count:return personal
-    soldiers=cmd.soldier_power(q)
+    soldiers=cmd.soldier_power(q,am=am)
     return personal+count*SOLDIER_SHARE*soldiers
 
 def officer_modifiers(groups,cmd,links,solo=None,singles=None,might_hits=None):
@@ -270,6 +301,11 @@ def officer_modifiers(groups,cmd,links,solo=None,singles=None,might_hits=None):
                 skill=exchange_bonus(a.role,d.role)
                 if skill and singles is not None:singles[a.slot]=skill
             extra=officer_base(a.role)-1.
+            # Price 猛者 in the personal component. Increasing the actor's
+            # general attack stat here would also boost a swing into soldiers.
+            if fighting(a):
+                finish=fierce(a,d)
+                if finish:extra=(1.+extra)*(1.+finish)-1.
             # The attack used by engagement already includes 天下無雙.
             if eligible and fighting(a):
                 bonus=might(ratings(a.role)[1])
@@ -342,13 +378,14 @@ def rates(groups,morale,cmd=None,*,forecast=False,interceptable=None,ambush_caps
         # A detached squad is not its commanding officer. Only a direct target
         # contributes to that leader's damage allowance and boss protection.
         if not is_officer(d):continue
-        power=engagement(a,cmd)
-        if power<=0:continue
         atk=factors(a.team,a.spirit,morale,a.script_power,a.assault)[0]
-        defense=factors(d.team,d.spirit,morale,d.script_power,d.assault)[1]
+        power=engagement(a,cmd,atk)
+        if power<=0:continue
+        defense=factors(d.team,d.spirit,morale,d.script_power,d.assault,
+                        one_heart=cmd is not None and (d.team,d.owner) in cmd.one_heart)[1]
         # Physical participants were counted once in frontage.
         key=victim(d)
-        weight=power*atk/defense
+        weight=power/(cmd.defense_factor(d,dm=defense) if cmd else defense)
         owners[key]=d.team,d.owner
         # Distant damage arrives as a whole squad's hit. Normalize per
         # attacker so two simultaneous native hits don't each get the sum.
@@ -361,11 +398,10 @@ def rates(groups,morale,cmd=None,*,forecast=False,interceptable=None,ambush_caps
                          and (not cmd.battle or a.slot in cmd.battle.active and d.slot in cmd.battle.active)))):
             exchanges[d.slot]=exchanges.get(d.slot,0)+1
         if cmd:
-            weight/=cmd.defense_factor(d)
             if hit_scale is not None:
                 # Preserve the contact-weighted spirit/morale ratio and the
                 # defender's posture even when the weak-hit floor wins.
-                contact_power[key]+=power
+                contact_power[key]+=power if atk==1. else engagement(a,cmd)
                 contact_weight[key]+=weight
         # Personal guard applies to all incoming ordinary contributions once.
         if d.slot in solo:weight/=solo[d.slot][2]
@@ -374,7 +410,7 @@ def rates(groups,morale,cmd=None,*,forecast=False,interceptable=None,ambush_caps
             # The engine combines a leader and followers in one record.
             # Increase only that leader's contribution to this named target.
             if a.slot in personal:
-                weight*=1.+personal[a.slot]*cmd.attack(a)/power
+                weight*=1.+personal[a.slot]*cmd.attack(a,am=atk)/power
             if key not in vitality:
                 vitality[key]=d
             # Only the confirmed source may spend this contact's pressure
@@ -402,7 +438,7 @@ def rates(groups,morale,cmd=None,*,forecast=False,interceptable=None,ambush_caps
             if key in duel_targets:
                 parts[a.slot]+=weight
             else:
-                officer=cmd.attack(a) if is_officer(a) else 0.
+                officer=cmd.attack(a,am=atk) if is_officer(a) else 0.
                 troops=max(0.,power-officer)
                 soldier_share=original*troops/power
                 if officer:parts[a.slot]+=max(0.,weight-soldier_share)
@@ -498,14 +534,15 @@ class Combat:
         self.brace_ready={}
         self.stopped_parts={}
     @staticmethod
-    def select_block(q,parts,groups,light,dodge,bonus,*,before_contact=False):
+    def select_block(q,parts,groups,light,dodge,bonus,*,before_contact=False,light_names=None):
         # SM5 reports a combined HP change, not individual attackers. Pick
         # one share weighted by its damage for normal 勇. 天下無雙 tests
         # the strongest three named light strikes separately, never twice.
         if not dodge and not parts:return []
         enhanced=()
         if bonus and parts:
-            officers=[i for i in parts if not isinstance(i,tuple) and parts[i]>0 and is_general(groups[i])]
+            officers=[i for i in parts if not isinstance(i,tuple) and parts[i]>0 and is_general(groups[i])
+                      and (light_names is None or i in light_names)]
             enhanced=sorted(officers,key=lambda i:(-parts[i],i))[:UNRIVALLED_BLOCK_LIMIT]
         if not enhanced and not light and not any(isinstance(k,tuple) for k in parts):return []
         draw=random()
@@ -516,37 +553,33 @@ class Combat:
         power=sum(parts.values())
         if power<=0:return []
         stopped=[]
-        # Keep normal 勇 weighting in mixed hits. Simultaneous named
-        # light strikes share the same fraction of the sample, but each
-        # gets its own check and only its actual damage can be stopped.
-        named=sum(parts[i] for i in enhanced)/power if enhanced else 0.
+        # A confirmed officer light hit gets the same roll with or without
+        # followers. Weight the damage it can stop, not its probability too.
+        if enhanced:
+            first=enhanced[0]
+            remaining-=min(1.,brace_chance(q.role,groups[first].role)+bonus)
+            if remaining<0:stopped.append(first)
         for slot,weight in parts.items():
-            if slot in enhanced[1:]:continue
+            if stopped:break
+            if slot in enhanced:continue
             soldiers=isinstance(slot,tuple)
-            if not soldiers and not light and slot not in enhanced:continue
+            if not soldiers and not light:continue
             source=None if soldiers else groups[slot].role
-            chance=brace_chance(q.role,source)
-            if slot in enhanced:
-                share=named
-                chance=min(1.,chance+bonus)
-            else:
-                share=weight/power
-                # Normal 勇 and evasion still share the ordinary cap.
-                chance=min(chance,(AVOIDANCE_LIMIT-dodge)/(1.-dodge))
-            remaining-=share*chance
+            chance=min(brace_chance(q.role,source),(AVOIDANCE_LIMIT-dodge)/(1.-dodge))
+            remaining-=weight/power*chance
             if remaining<0:
                 stopped.append(slot)
                 break
         for slot in enhanced[1:]:
             source=groups[slot].role
-            if random()<named*min(1.,brace_chance(q.role,source)+bonus):
+            if random()<min(1.,brace_chance(q.role,source)+bonus):
                 stopped.append(slot)
         return stopped
-    def deflect(self,frame,q,parts,groups,light,evade,*,bonus=0.):
+    def deflect(self,frame,q,parts,groups,light,evade,*,bonus=0.,light_names=None):
         dodge=min(.24,evade/100.) if light else 0.
         key=q.team,q.role
         if BRACE_RECOVERY and frame<self.brace_ready.get(key,0):parts={}
-        stopped=self.select_block(q,parts,groups,light,dodge,bonus)
+        stopped=self.select_block(q,parts,groups,light,dodge,bonus,light_names=light_names)
         if stopped is None:
             self.evaded.add(q.slot)
             self.braced.add(q.slot)
@@ -561,7 +594,18 @@ class Combat:
         sources=tuple(None if isinstance(i,tuple) else groups[i].role for i in stopped)
         self.deflected[q.slot]=(sources[0] if len(sources)==1 else sources,share)
         return share
-    def step(self,frame,groups,morale,cmd=None,bosses=(),skills=None,*,defer_shares=False,hit_pressure=None):
+    def step(self,frame,groups,morale,cmd=None,bosses=(),skills=None,*,defer_shares=False,hit_pressure=None,confirmed_front=None):
+        maxima=getattr(cmd,'visible_max_hp',{})
+        def confirmed_loss(q,raw,kept):
+            # Both snapshots use a 1000-point bar. One actor HP can be a
+            # different fraction. Distant groups can only lose whole marks.
+            # Preserve one point of a real hit through mitigation, never
+            # amplify the observation or revive a blocked/evaded strike.
+            if kept<=0:return kept
+            maximum=maxima.get(q.slot) if q.active&1 else None
+            if not maximum and raw<1.:return kept
+            unit=1000./maximum if maximum and maximum>0 else 1.
+            return max(kept,min(raw,unit))
         self.escort_hits={}
         self.remote_impact={}
         self.fire_intercepts=set()
@@ -584,7 +628,9 @@ class Combat:
             delta=0
         self.frame=frame
         hit_scale={}
-        self.front=frontage(groups,cmd)
+        # A native swing can connect with someone other than the squad's
+        # current AI target. The private contact view already has real links.
+        self.front=frontage(groups,cmd) if confirmed_front is None else confirmed_front
         ambush_hits={}
         ambush_caps={}
         interceptable={}
@@ -594,7 +640,13 @@ class Combat:
         self.solo={}
         self.singles={}
         might_hits={}
-        damage,_=rates(groups,morale,cmd,formation_report=getattr(skills,'report',None),hit_scale=hit_scale,front=self.front,interceptable=interceptable,
+        rate_groups=groups
+        if confirmed_front is not None:
+            # A large raw hit can cross the 猛者 threshold before this
+            # correction. Only the pre-hit bar qualifies the attacker.
+            rate_groups={i:replace(a,observed=self.previous[a.key][1]) if a.key in self.previous else a
+                         for i,a in groups.items()}
+        damage,_=rates(rate_groups,morale,cmd,formation_report=getattr(skills,'report',None),hit_scale=hit_scale,front=self.front,interceptable=interceptable,
                        ambush_hits=ambush_hits,ambush_caps=ambush_caps,duel_hits=duel_hits,army_hits=army_hits,
                        solo=self.solo,exchanges=exchanges,singles=self.singles,might_hits=might_hits,hit_parts=hit_parts)
         for slot,factor in might_hits.items():
@@ -673,16 +725,32 @@ class Combat:
                     and 0<hp<prev[1]<=1000.001):
                     ward=native_ward(cmd,q,q.actor,officer=True)
                     if ward:
-                        value=hp+(prev[1]-hp)*ward
+                        loss=prev[1]-hp
+                        value=prev[1]-confirmed_loss(q,loss,loss*(1.-ward))
                         out[q.slot]=value if visible else round(value)
                         if visible and ward<1 and cmd.native_pillars[q.actor]:
                             self.fire_intercepts.add(q.slot)
                 prev=None
             unchecked=(not rate and not protected and prev and prev[0]==source and delta>0
                        and 11<hp<prev[1] and cmd and q.owner not in cmd.concealed)
+            # A confirmed ordinary P1 strike was priced by this same step
+            # with the attacking player visible only to that exchange. Keep
+            # one real write and one subsequent escort payment in the Field.
+            if unchecked and visible and q.slot in getattr(cmd,'player_after',{}):
+                after,parts=cmd.player_after[q.slot]
+                if after!=hp:out[q.slot]=after
+                if after<hp:self.duels.add(q.slot)
+                if parts:cmd.escort_parts[q.slot]=parts
+                nxt[q.key]=(source,hp,0.,0.)
+                continue
+            # P1 never contributes a simulated rate. Use a verified swing
+            # only where no NPC contact, cast or fire is pricing this loss.
+            player_factor=(getattr(cmd,'player_hits',{}).get(q.slot) if unchecked and visible
+                           and q.slot not in getattr(skills,'hits',())
+                           and q.slot not in getattr(skills,'special_hits',()) else None)
             tower=bool(unchecked and not visible and q.slot in cmd.tower_targets and
                        (q.owner in cmd.standing or q.owner in getattr(cmd,"withdrawing",())))
-            indirect=bool(unchecked and any(abs(q.y-a.y)<=SUPPORT_HEIGHT and
+            indirect=player_factor is not None or bool(unchecked and any(abs(q.y-a.y)<=SUPPORT_HEIGHT and
                         (q.x-a.x)**2+(q.z-a.z)**2<=max(a.reach,SUPPORT_RADIUS)**2
                         for a in opponents.get(q.team,())))
             guard=evade=0
@@ -726,9 +794,11 @@ class Combat:
                 loss=prev[1]-hp
                 if loss>=0:remainder=prev[3]
                 if indirect or tower:
-                    # Apply defense without creating an attacker, extra
-                    # damage, a special hit, or a source of kill credit.
+                    # A bystander can only enable defense. A real native
+                    # player hit gets the same officer modifiers once.
                     kept=loss*(1.-min(65,guard)/100.) if indirect else loss
+                    if player_factor is not None:
+                        kept*=player_factor*cmd.guard(q)
                     if indirect and not timed:
                         kept*=1.-cmd.formation_guard.get(q.slot,0.)
                         if q.slot in self.solo:kept/=self.solo[q.slot][2]
@@ -742,9 +812,13 @@ class Combat:
                         kept=0.
                         self.evaded.add(q.slot)
                         self.braced.add(q.slot)
+                    kept=confirmed_loss(q,loss,kept)
+                    if player_factor is not None and kept>0:
+                        kept=min(prev[1]-11.,max(kept,1000./maxima[q.slot]))
+                        if kept>loss:self.duels.add(q.slot)
                     if not visible and q.slot not in self.evaded:
                         exact=kept+remainder
-                        kept=min(prev[1]-11 if exposed else loss,max(0,round(exact)))
+                        kept=min(prev[1]-11 if exposed else loss,max(int(kept>0),round(exact)))
                         remainder=min(.5,exact-kept)
                     if kept!=loss:
                         out[q.slot]=prev[1]-kept
@@ -817,20 +891,26 @@ class Combat:
                             if count>1 and impact<=LIGHT_HIT*count:
                                 light,evade=True,0
                         bonus=0.
+                        light_names=None
                         if q.slot in self.solo and parts:
                             # A leader and followers occupy one squad. Count
                             # actual contributors, never nearby spectators.
                             sources={k[1] if isinstance(k,tuple) else k for k,w in parts.items() if w>0}
-                            # For 天下無雙, measure light impact after
-                            # his ordinary guard. This only decides which
-                            # named blows can be blocked. Do not subtract
-                            # the guard again from the resulting HP loss.
-                            if impact/self.solo[q.slot][2]<=LIGHT_HIT*len(sources):
+                            # A squad sample includes the officer and his
+                            # soldiers. Use just his share to classify his
+                            # swing. A heavy solo strike stays heavy. Actual
+                            # native swings are classified before contact.
+                            per_squad=impact/(self.solo[q.slot][2]*max(1,len(sources)))
+                            light_names={i for i,w in parts.items() if not isinstance(i,tuple)
+                                         and w>0 and is_general(groups[i]) and
+                                         per_squad*w<=LIGHT_HIT*(w+parts.get(('soldiers',i),0.))}
+                            if light_names:
                                 bonus=unrivalled_block(self.solo[q.slot][0])
                         # Never reroll a failed real swing or retroactively
                         # refund a different blow which landed alongside it.
                         native=visible and q.slot in getattr(cmd,'native_brace',())
-                        share=self.deflect(frame,q,{} if native else parts,groups,light,evade,bonus=bonus)
+                        share=self.deflect(frame,q,{} if native else parts,groups,light,evade,
+                                           bonus=bonus,light_names=light_names)
                         if share:
                             if q.slot in self.deflected:
                                 denied=adjusted*share
@@ -845,6 +925,7 @@ class Combat:
                     if visible and adjusted>loss and victim(q) in army_hits:
                         adjusted=max(loss,min(adjusted,prev[1]-11.))
                         if adjusted>loss:self.formation_hits.add(q.slot)
+                    adjusted=confirmed_loss(q,loss,adjusted)
                     # Spend the same exact pressure in both views. Charging
                     # only the rounded HP leaves the fraction in the budget
                     # and in the remote carry, amplifying rapid contacts.
@@ -852,7 +933,7 @@ class Combat:
                     if not visible:
                         if adjusted>0:
                             exact=adjusted+remainder
-                            adjusted=min(floor(room+1e-8),max(0,round(exact)))
+                            adjusted=min(floor(room+1e-8),max(1,round(exact)))
                             remainder=min(.5,exact-adjusted)
                         # Never turn a survivable hit into death or force
                         # last-HP behaviour. Native drops to <=10 pass through.
@@ -862,8 +943,7 @@ class Combat:
                     budget=max(0.,budget-charged-denied)
                     if opening:self.ambush_window.spend(frame,(q.team,q.key),adjusted)
                     if skills and q.slot in skills.hits and charged>0 and not timed:
-                        # A paid fractional contact can round to zero on a
-                        # remote bar. It still qualifies for a separate 無雙 hit.
+                        # A paid ordinary contact qualifies for a separate 無雙 hit.
                         # Leave the final percent and kill credit to SM5.
                         before=out.get(q.slot,hp)
                         pulse=skills.hits[q.slot][0]

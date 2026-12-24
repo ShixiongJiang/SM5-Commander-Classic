@@ -1,10 +1,13 @@
 """Directed terrain and gate waypoints for a withdrawal."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from heapq import heappush,heappop
 from math import dist
 from struct import iter_unpack,unpack_from
 from campaign import gate_count,read_record,split,terrain
+
+# Shared with the combat-side authorization for an actual downhill move.
+DROP_RANGE = 3
 
 @lru_cache(maxsize=18)
 def exits(area):
@@ -279,6 +282,43 @@ class Recovery:
     avoid:frozenset=frozenset()
     tried:frozenset=frozenset()
     gate_hold:tuple|None=None
+    drop_edge:tuple|None=None
+
+
+def _descent(scene,gates,start,steps,route=None):
+    """Keep a marching order on the upper side until the descent is in range."""
+    if not steps or route and route.exit_edge:return route
+    links=exits(scene.area)
+    def region(p):return scene.grid[96*p[1]+p[0]]
+    first=region(start)
+    a=start
+    for k,b in enumerate(steps):
+        src,dst=region(a),region(b)
+        # Door, wall and second-layer bridge waypoints have their own rules.
+        if abs(a[0]-b[0])+abs(a[1]-b[1])!=1:return route
+        if src!=dst:
+            if src in gates or dst in gates:return route
+            if (src,dst) in links and (dst,src) not in links:
+                # Do not ask SM5 to path through a one-way edge it cannot
+                # use yet. In range, target the adjacent landing, never the
+                # next cliff or a remote base behind it.
+                close=k<DROP_RANGE and first==src and all(region(p)==src for p in steps[:k])
+                # An immediate drop into the destination fort already
+                # resolves the withdrawal on entry. Keep its native order.
+                if route is None and close and dst in scene.cells and region(steps[-1])==dst:
+                    return None
+                point=b if close else a
+                if route is None:
+                    route=Recovery(point,(start,steps[0]),0,frozenset(),gate_key(gates),best=len(steps))
+                return replace(route,point=point,drop_edge=(a,b))
+            # The native march can carry us through ordinary regions first.
+            # Check the next crossing on entering a new region rather than
+            # aiming at a distant cliff beyond several bends or a fort exit.
+            if route is None:return None
+        if route and b==route.point:break
+        a=b
+    return route
+
 
 def exit_edge(scene,gates,start,steps):
     """The chosen exit from the starting fort, including its exact outside cell."""
@@ -357,7 +397,7 @@ def start_route(scene,gates,held,pos,base):
         entry=next((q for p,q in zip([start]+steps,steps) if (p,q) in opened),None)
         if entry:
             return Recovery(entry,(start,steps[0]),0,frozenset(),gate_key(gates),best=len(steps))
-    if not edge:return None
+    if not edge:return _descent(scene,gates,start,steps)
     # Send the first waypoint immediately outside the chosen gate. An
     # intact closed door on a shorter line must not attract the formation.
     return Recovery(edge[1],(start,steps[0]),0,frozenset(),gate_key(gates),
@@ -421,9 +461,10 @@ def after_exit(scene,gates,held,pos,base,route):
         # The state of a gate can change during a crossing. A real dead
         # end must never permanently forbid the only remaining way out.
         return start_route(scene,gates,held,pos,base)
-    return Recovery(guided_leg(scene,gates,start,steps,avoid),(start,steps[0]),0,frozenset(),gate_key(gates),
-                    legs=route.legs+1,exit_edge=exit_edge(scene,gates,start,steps),
-                    best=len(steps),avoid=avoid)
+    next_route=Recovery(guided_leg(scene,gates,start,steps,avoid),(start,steps[0]),0,frozenset(),gate_key(gates),
+                        legs=route.legs+1,exit_edge=exit_edge(scene,gates,start,steps),
+                        best=len(steps),avoid=avoid)
+    return _descent(scene,gates,start,steps,next_route)
 
 def reroute(scene,gates,held,pos,base,previous=None,stuck=True):
     """Only a failed search without temporary exclusions proves a dead end."""
@@ -448,12 +489,28 @@ def reroute(scene,gates,held,pos,base,previous=None,stuck=True):
     failed=previous.failed if previous and not progress else frozenset()
     stalls=(previous.stalls if previous and not progress else 0)+int(stuck)
     legs=(previous.legs if previous else 0)+1
+    if stuck and previous and previous.drop_edge:
+        # A repelled formation can restart on a different tile or even in
+        # the preceding region. Remember the failed boundary, not that tile.
+        a,b=previous.drop_edge
+        src,dst=(scene.grid[96*z+x] for x,z in (a,b))
+        failed_drop=crossing(scene.area,src,dst)
+        if any(step in failed_drop for step in zip([start]+direct,direct)):
+            blocked=avoid|failed_drop
+            alternate=retreat_path(scene,gates,held,start,base,blocked)
+            if alternate and len(alternate)<=2*len(direct):
+                edge=exit_edge(scene,gates,start,alternate)
+                point=edge[1] if edge else guided_leg(scene,gates,start,alternate,blocked)
+                detour=Recovery(point,(start,alternate[0]),stalls,frozenset(),key,legs=legs,
+                                exit_edge=edge,best=len(alternate),avoid=blocked)
+                return _descent(scene,gates,start,alternate,detour)
     if stuck:
         clear=clear_approach(scene,gates,held,start,base,direct,avoid)
         if clear:
             alternate,blocked=clear
-            return Recovery(leg(start,alternate),(start,alternate[0]),stalls,frozenset(),key,
+            detour=Recovery(leg(start,alternate),(start,alternate[0]),stalls,frozenset(),key,
                             legs=legs,best=len(alternate),avoid=blocked)
+            return _descent(scene,gates,start,alternate,detour)
     if previous and previous.exit_edge and (not stuck or progress):
         # Keep approaching the alternative exit even when the nearer one
         # becomes attractive again on the next sample.
@@ -492,8 +549,9 @@ def reroute(scene,gates,held,pos,base,previous=None,stuck=True):
             alternate=retreat_path(scene,gates,held,start,base,blocked)
             # Do not trade a short ramp approach for a tour of the map.
             if alternate and len(alternate)<=2*len(direct):
-                return Recovery(leg(start,alternate),(start,alternate[0]),stalls,frozenset(),key,
+                detour=Recovery(leg(start,alternate),(start,alternate[0]),stalls,frozenset(),key,
                                 legs=legs,best=len(alternate),avoid=blocked)
+                return _descent(scene,gates,start,alternate,detour)
             break
     # Failed first steps are hints, never hard closures. A narrow road
     # or the only remaining open gate may require that very same step.
@@ -514,5 +572,6 @@ def reroute(scene,gates,held,pos,base,previous=None,stuck=True):
         i=steps.index(point)
         if i:point=steps[i-1]
         if previous and point==previous.point:point=steps[i]
-    return Recovery(point,(start,steps[0]),stalls,failed,key,legs=legs,
-                    exit_edge=edge,best=best,avoid=avoid,tried=tried)
+    route=Recovery(point,(start,steps[0]),stalls,failed,key,legs=legs,
+                   exit_edge=edge,best=best,avoid=avoid,tried=tried)
+    return _descent(scene,gates,start,steps,route)
