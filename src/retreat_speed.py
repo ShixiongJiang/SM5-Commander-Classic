@@ -1,4 +1,5 @@
 """Formation movement. Leave AI routes, combat clocks and shared unit types alone."""
+import actor_layout as slots_tc
 from math import hypot
 from struct import Struct
 from functools import lru_cache
@@ -137,7 +138,7 @@ def script_owners(field,sg,tg,groups,panel,guard_targets=None,base_attacks=None,
     if table:
         raw=g.read(0x75d550,4)
         m=word(raw,0) if raw else 0
-        if m>0x100000 and g.read(m+0x1b00,4)==U.pack(field.p+0xc7320+sc.s5):
+        if m>0x100000 and g.read(m+0x1b00,4)==U.pack(field.p+slots_tc.STAGE+sc.s5):
             done=g.read(m+0x1984,(len(sc.events)+7)//8)
             releases=retreat_releases(sc)
             def fired(e):
@@ -305,7 +306,7 @@ class RetreatSpeed:
         if not rates or f.g.read(0x75d498,4)!=U.pack(root):return
         for j,q in groups.items():
             key_id=j if wave else q.owner
-            if key_id not in rates or q.active&1 or q.actor!=150 or (wave and q.active):continue
+            if key_id not in rates or q.active&1 or q.actor!=slots_tc.EMPTY or (wave and q.active):continue
             b=176*j
             a=0x5020+616*j
             flags=word(tg,b+152)

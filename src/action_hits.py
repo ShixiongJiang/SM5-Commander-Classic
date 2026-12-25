@@ -139,15 +139,20 @@ def _cast(field,frame,groups,cmd,book,d,soldier):
         # A coalition of controlled squads can pay one pulse together.
         # Give it once to the strategist, never also to the controlled ally.
         active=field.strategies.active
-        r=active.get(q.owner)
-        if not r and active:
-            from stratagems import followers
-            r=active.get(followers(field.scene).get(q.owner))
-        if (not r or r['kind']!='離間' or r['target']!=d.owner or r['team']!=q.team
+        from stratagems import followers
+        attached=followers(getattr(field,'scene',None))
+        source_owner=attached.get(q.owner,q.owner)
+        victim=attached.get(d.owner,d.owner)
+        affected=getattr(c,'affected',-1)
+        if affected<0:affected=source_owner
+        r=active.get(affected)
+        if (not r or r['kind']!='離間' or r['team']!=q.team
+                or source_owner==victim or affected!=victim and (affected!=source_owner or r['target']!=victim)
                 or d.team!=q.team or not r['start']<=frame<r['end']):
             return
         caster=cmd.officers.get(r['source'])
-        if not caster or caster.team==d.team or caster.role!=r['source_role']:
+        if (not caster or caster.role!=r['source_role'] or
+                caster.team==d.team and not r.get('rival_cast')):
             return
         return book.row(caster),'betrayal',_body(caster,True)
     if q.team==d.team or not is_officer(q):

@@ -1,4 +1,5 @@
 """Battle-local tactics for SM5 Commander. No base-stat or animation changes."""
+import actor_layout as slots_tc
 from collections import defaultdict
 from dataclasses import dataclass,field,replace
 from hashlib import blake2s
@@ -18,6 +19,7 @@ from gold_command import CommandTraits
 from campaign_traits import ArmyTraits,RULES as ARMY_RULES
 from special_upgrades import load_techniques
 from rockfall import AUTO_TARGETS,ROCK_LIMIT,rock_seconds
+from duel_rules import special_rate
 
 FPS=60
 RADIUS=2650
@@ -26,9 +28,10 @@ INTERVAL=10*FPS
 # Index zero is an officer without a reputation tier.
 SPECIAL_MINUTES=(30,4,6,8,20,30)
 
-def special_chance(tier,window=INTERVAL,modifier=0):
+def special_chance(tier,window=INTERVAL,modifier=0,*,role=None):
     """Percent per combat window, with the same relative change for the opening."""
-    return (100+bound(modifier,-25,40))*window/(FPS*60*SPECIAL_MINUTES[tier])
+    multiplier=special_rate(ratings(role)[2]) if role is not None else 1.
+    return min(100.,multiplier*(100+bound(modifier,-25,40))*window/(FPS*60*SPECIAL_MINUTES[tier]))
 
 CHARGE=FPS
 SPECIAL='特殊技'
@@ -87,7 +90,7 @@ def special_power(role,r,reduction=0,*,skill=None):
     return adjusted if reduction>50 else max(2.,adjusted)
 
 def offscreen(q):
-    if is_officer(q):return not q.active&1 and q.actor==150
+    if is_officer(q):return not q.active&1 and q.actor==slots_tc.EMPTY
     return not q.active
 
 def unobstructed(cmd,gates,start,d):
@@ -525,7 +528,7 @@ class Skills:
         self.totals={SPECIAL:0,MUSOU:0,'命中':0,'免傷':0}
 
     def draw_special(self,token,q,number,window,modifier=0):
-        return roll((token,'special'),q.team,q.role,number)<special_chance(TIER.get(q.role,0),window,modifier)
+        return roll((token,'special'),q.team,q.role,number)<special_chance(TIER.get(q.role,0),window,modifier,role=q.role)
 
     def step(self,frame,groups,cmd,tactics,token,retreat=(),gates=None,*,native_charge=()):
         if self.last is not None and frame<self.last:self.__init__()
@@ -594,8 +597,14 @@ class Skills:
                     and abs(q.y-direct.y)<=1400 and hypot(q.x-direct.x,q.z-direct.z)<=q.reach):
                 d=direct
             if d and (d.owner in cmd.concealed or not unobstructed(cmd,gates,(q.x/1000,q.z/1000),d)):d=None
+            # A verified native lock can be the only opponent in a duel.
+            # P1 never joins groups, the AI cast roster or simulated hit totals.
+            hero=getattr(cmd,'player_officer',None)
+            if (hero is not None and q.slot in getattr(cmd,'hero_contacts',())
+                    and q.team!=hero.team and not (d and d is direct)):
+                d=hero
             if q.owner in retreat or q.owner in suppressed:d=None
-            if d:targets[q.slot]=d
+            if d and d is not hero:targets[q.slot]=d
             tier=TIER.get(q.role,0)
             c=self.casts.setdefault(key,Cast())
             local=cmd.nearby[q.slot]
@@ -603,7 +612,7 @@ class Skills:
                 q,d,direct,cmd,tactics,incoming,retreat,suppressed)
             modifier=boost-penalty
             line=getattr(cmd,'line',{}).get(q.slot)
-            engaged=bool(not locked and d and (not line or line[2]>0))
+            engaged=bool(not locked and d and (d is hero or not line or line[2]>0))
             if locked or dt>120:
                 c.phase=''
                 c.engaged=False
@@ -624,7 +633,7 @@ class Skills:
                 key1=formation(d)
                 if key1 not in self.rolls:
                     self.rolls[key1]=(frame+INTERVAL,roll(token,d.team,d.owner,frame))
-                musou=self.rolls[key1][1]<m and is_officer(d)
+                musou=self.rolls[key1][1]<m and is_officer(d) and d is not hero
             if engaged and c.remaining<=0:
                 for key1 in ('pursuit','hesitation'):tactics.reaction(q,key1,True)
                 slow=max(tactics.reaction(q,'delay',True),tactics.reaction(q,'hesitate',True))
@@ -651,7 +660,7 @@ class Skills:
                 if target not in options or rank>options[target][0]:
                     options[target]=rank,q.slot,c,kind,r,d
             if c.phase==PREP:self.shield.add(q.slot)
-            if (engaged and is_officer(d) and c.phase==MUSOU and frame>=c.ready
+            if (engaged and d is not hero and is_officer(d) and c.phase==MUSOU and frame>=c.ready
                     and formation(d) not in self.next_hit):
                 own,ally=tactics.parts(q,'fervor')
                 fervor=own+max(ally,5 if 16 in army else 0)
@@ -674,8 +683,9 @@ class Skills:
             self.report[q.slot]=dict(role=q.role,owner=q.owner,team=q.team,sub=q.sub,
                 phase=c.phase,end=c.end if c.phase else 0,musou=round(m,2),withdrawing=q.owner in retreat,
                 special=(100. if SKILL_TYPES.get(q.role)==FIRE and (q.team,q.owner) in tactics.gold.fire
-                         else round(special_chance(tier,modifier=modifier),4)),
-                minutes=round(SPECIAL_MINUTES[tier]*100/(100+modifier),2),
+                         else round(special_chance(tier,modifier=modifier,role=q.role),4)),
+                minutes=round(SPECIAL_MINUTES[tier]*100/(100+modifier)/special_rate(ratings(q.role)[2]),2),
+                special_intellect=round(special_rate(ratings(q.role)[2]),4),
                 special_boost=boost,special_penalty=penalty,draws=c.number,musou_draws=c.musou_draws,queued=len(c.pending),
                 threat=surrounded(local),
                 fort=tactics.station.get(q.slot),immune=aid.immune or bool(r.unshaken),
@@ -865,7 +875,7 @@ class Skills:
             if not is_officer(d) or (key,False) in paid:continue
             if key in self.next_hit:continue
             hp=d.observed if d.active&1 else d.hp
-            if hp is None or hp<=11 or not d.active&1 and d.actor!=150:continue
+            if hp is None or hp<=11 or not d.active&1 and d.actor!=slots_tc.EMPTY:continue
             # Prefer a nearby general over a deputy in the targeted formation.
             victims.append((d.owner!=target[0],not is_general(d),bool(d.sub),d.key!=target,distance,d.slot))
         if skill=='落石' and getattr(c,'origin',None) is None:

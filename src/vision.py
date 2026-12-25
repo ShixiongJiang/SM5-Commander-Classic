@@ -1,4 +1,5 @@
 """Squad sight and contact for stationary concealment and automatic downhill attacks. Distances are in map squares."""
+import actor_layout as slots_tc
 from dataclasses import dataclass
 from campaign import ROLES
 from math import hypot,sin,cos,isfinite,ceil
@@ -125,16 +126,12 @@ def _pending(scene, word):
             yield i, word(r+40)
 
 
-def _last_chiefs(view, pending, active=None):
-    """Derive the last field formation from one complete army snapshot.
-
-    A partial sample of scouts cannot establish that the rest are gone.
-    Independent replays pass pending slot IDs or a slot-to-army mapping.
-    """
+def _field_contacts(view, pending, active=None):
+    """Validate deployed formations and separately track army collapse."""
     sc = view.scene
     chiefs = getattr(sc, 'chiefs', {})
     if pending is None or not chiefs:
-        return {}
+        return {}, {}
     roster = sc.roster
     heads = {s: {} for s in chiefs}
     attached = set(getattr(sc, 'escorts', ())) | set(getattr(sc, 'linked', ()))
@@ -154,13 +151,19 @@ def _last_chiefs(view, pending, active=None):
             if not q.sub and q.officer_alive and q.role in ROLES and q.team in heads:
                 heads[q.team][i] = q
                 break
-    return {i: q for side, i in chiefs.items()
-            if len(heads[side]) == 1 and (q := heads[side].get(i)) is not None
-            and roster[i][12] == q.role}
+    deployed = {i:q for army in heads.values() for i,q in army.items()
+                if q is not None and q.role==roster[i][12] and 0<q.x<96 and 0<q.z<96}
+    return deployed, {i:q for i,q in deployed.items()
+                      if chiefs.get(q.team)==i and len(heads[q.team])==1}
+
+
+def _last_chiefs(view, pending, active=None):
+    """The formation focus logic uses only the final-pursuit subset."""
+    return _field_contacts(view, pending, active)[1]
 
 
 def last_commander(view, i, side):
-    """A public marker for hostile commanders, never a physical scout."""
+    """Check formation collapse only. This does not grant visibility."""
     chief = getattr(view, 'last_chiefs', {}).get(i)
     if (chief and chief.team in opponents_of(view, side)
             and view.scene.chiefs.get(chief.team) == i
@@ -172,15 +175,48 @@ def last_commander(view, i, side):
     return None
 
 
-def public_commander(c, i, side):
-    """Match a complete sight snapshot to this battle's current officer identity."""
+def fallback_marker(view, side, hidden=(), preparing=()):
+    """One map contact per viewer when ordinary field sightings run out.
+
+    Use real base footprints. Displaying a marker never creates a scout,
+    confers sight for a spell or reveals accompanying soldiers.
+    """
+    deployed=getattr(view,'deployed',None)
+    if not deployed:return None
+    foes=opponents_of(view,side)
+    key=side,foes,frozenset(hidden),frozenset(preparing)
+    if key in view.fallbacks:return view.fallbacks[key]
+    view.fallbacks[key]=None
+    if not foes:return None
+    origins=[q for q in deployed.values() if q.team==side]
+    if not origins:return None
+    choices=[]
+    for i,q in deployed.items():
+        if q.team not in foes or i in hidden:continue
+        if view.observer(i,observer_side=side):return None
+        if i in preparing or view.scene.base_at(q.x*1000,q.z*1000) is not None:continue
+        distance=min((a.x-q.x)**2+(a.z-q.z)**2 for a in origins)
+        choices.append((distance,i,q))
+    if choices:view.fallbacks[key]=min(choices)[2]
+    return view.fallbacks[key]
+
+
+def revealed_unit(c, i, side):
+    """Validate a fallback against the current identity before publishing."""
     view = getattr(c, 'sight', None)
-    chief = last_commander(view, i, side)
-    if chief is None:
+    if not getattr(view,'deployed',None) or i not in view.deployed:return None
+    # Concealed units cannot be revealed. A unit still setting an ambush
+    # remains subject to ordinary sight, without a free marker for its foe.
+    exposed=getattr(c,'revealed',{})
+    pending={j for j,r in getattr(c,'plans',{}).items() if r and r[0]=='隱藏' and j not in exposed}
+    chief = fallback_marker(view,side,getattr(c,'hidden',()),pending)
+    if not chief or chief.owner!=i:
         return None
     from factions import native_side
     b = c.b
     if (view.scene is not b.scene or not getattr(c, 'frame', 0)
+            or i in view.inactive and i not in view.withdrawing
+            or not any(chief is q for q in view.units.get(i,()))
             or i not in b.units or b.roles.get(i) != chief.role
             or getattr(c, 'identities', {}).get(i, chief.role) != chief.role
             or native_side(i) != chief.team or getattr(c, 'sides', {}).get(i, chief.team) != chief.team
@@ -189,11 +225,25 @@ def public_commander(c, i, side):
     return chief
 
 
+def public_commander(c,i,side):
+    """Last-formation pursuit is legal only with current target information."""
+    view=getattr(c,'sight',None)
+    q=last_commander(view,i,side)
+    if not q or i in getattr(c,'hidden',()):return None
+    if revealed_unit(c,i,side) is q:return q
+    from factions import native_side
+    if (getattr(c,'frame',0) and view.scene is c.b.scene and i in c.b.units and native_side(i)==q.team
+            and c.b.roles.get(i)==q.role and getattr(c,'identities',{}).get(i,q.role)==q.role
+            and getattr(c,'sides',{}).get(i,q.team)==q.team and q.team in opponents_of(c.b,side)
+            and view.spotted(q.team,(q.x,q.z),q.y,observer_side=side)):
+        return q
+
+
 def collapsed_targets(c, side):
     """Public enemy heads with no other independent active or pending formation.
 
-    Retiring or concealed heads still count. Do not publish their subordinates,
-    grant vision of nearby troops, or turn a map contact into an attack in range.
+    Pending formations still count. Do not publish hidden heads, subordinate
+    units or an unseen position inside a base.
     """
     return {i: (chief.x, chief.z)
             for i in getattr(getattr(c, 'sight', None), 'last_chiefs', {})
@@ -205,7 +255,7 @@ def read_scouts(b):
     data=b.read(b.roster-0x2b8,0x35200)
     if not data or len(data)!=0x35200:return None
     def word(off):return struct.unpack_from('<I',data,off)[0]
-    if word(0x35190)!=150:return None
+    if word(0x35190)!=slots_tc.COUNT:return None
     rows=[]
     team_count=3 if three_way(b) else 2
     chiefs=set()
@@ -236,6 +286,7 @@ def read_scouts(b):
     gates=read_gates(b.scene,b.read,b.roster-0x2b8)
     if not rows or gates is None or not b.current():return None
     view=Vision(b.scene,rows,gates,inactive_scouts(b.scene,rows,chiefs,departed))
+    view.squad_nodes={q.slot:word(0x5020+616*q.slot+72) for q in rows}
     # A defeated auxiliary slot can be reused by an unrelated native squad.
     # Apply the same ownership checks as Bridge.refresh, without changing
     # physical sightings of anything currently walking on the battlefield.
@@ -243,7 +294,7 @@ def read_scouts(b):
     if getattr(b.scene,'extra',None):
         from independent import live
         active={i for i in chiefs if i < 36 or live(b.scene,i,data,0x2b8+i*248)}
-    view.last_chiefs=_last_chiefs(view,dict(_pending(b.scene,word)),active)
+    view.deployed, view.last_chiefs = _field_contacts(view,dict(_pending(b.scene,word)),active)
     if retreat:view.exclude_retreats(b.scene,retreat)
     if getattr(b,'approaches',None) and b.frame:
         from story_approach import snapshot
@@ -284,7 +335,7 @@ def own_officers(c, side):
 
 
 def officer_contact(c, i, side, fallback=None):
-    """Require officer sight or a confirmed last commander before targeting.
+    """Require officer sight or the single no-sight contact before targeting.
 
     The panel's map marker may be a trailing squad. That alone must not grant
     its distant commander as a target or reveal the commander's combat stats.
@@ -295,7 +346,7 @@ def officer_contact(c, i, side, fallback=None):
     position = getattr(c, 'map_position', None)
     if hasattr(b, 'sight') and (not getattr(c, 'frame', 0) or not hasattr(view, 'spotted')):
         return None
-    public = public_commander(c, i, side)
+    public = revealed_unit(c, i, side)
     if public:
         return public.x, public.z
     if i in getattr(c, 'hidden', ()):return None
@@ -335,8 +386,10 @@ class Vision:
                 if ranges(q)[0]>RANGE:self.extended[q.team].append(q)
                 else:self.buckets[q.team].setdefault((int(q.x/RANGE),int(q.z/RANGE)),[]).append(q)
             self.units.setdefault(q.owner,[]).append(q)
-        self.last_chiefs = _last_chiefs(self, pending)
+        self.deployed, self.last_chiefs = _field_contacts(self, pending)
+        self.fallbacks={}
     def add_bases(self,scene,ownership):
+        self.fallbacks.clear()
         self.bases=tuple({} for _ in self.sides)
         self.observed.clear()
         self.contacts.clear()
@@ -349,6 +402,7 @@ class Vision:
             self.bases[side][j]=Scout(-1-j,60+j,side,x+.5,z+.5,nearest.y if nearest else 0.,0.,-1)
         return self
     def exclude_retreats(self,scene,retreat):
+        self.fallbacks.clear()
         self.observed.clear()
         self.contacts.clear()
         paused=set(retreat)

@@ -1,6 +1,7 @@
 """Single-use traps. Preparation needs a stationary, unengaged formation.
 Only actual entry after arming detonates a trap. Positions use map tiles.
 """
+import actor_layout as slots_tc
 from functools import lru_cache
 from math import dist
 from dataclasses import replace
@@ -86,7 +87,7 @@ def rock_position(ab, impact):
     x,_,z=impact[:3]
     best=1400**2
     point=None
-    for slot in range(1,min(150,len(ab)//728)):
+    for slot in range(1,min(slots_tc.COUNT,len(ab)//728)):
         pos=slot*728
         if unpack_from('<I',ab,pos)[0]!=0x71f8a4:continue
         ax,ay,az=unpack_from('<3f',ab,pos+20)
@@ -107,10 +108,10 @@ def primary_bodies(leaders,attached,ab):
         if d.active&1:
             # Field.actor_rows validated model, team, leader, slot and HP.
             # An actor still streaming in is unknown, not a crossing.
-            if not ab or not d.observed or d.observed<=0 or not 1<=d.actor<150:continue
+            if not ab or not d.observed or d.observed<=0 or not 1<=d.actor<slots_tc.COUNT:continue
             x,y,z=unpack_from('<3f',ab,728*d.actor+20)
             d=replace(d,x=x,y=y,z=z)
-        elif d.actor!=150 or d.observed is not None and d.observed<=0:continue
+        elif d.actor!=slots_tc.EMPTY or d.observed is not None and d.observed<=0:continue
         if 0<d.x<96000 and 0<d.z<96000 and -20000<d.y<40000:
             result[d.slot]=d
     return result

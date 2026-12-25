@@ -3,6 +3,7 @@
 Only a verified live actor can supply camera coordinates. Its logical squad
 can already supply the streaming centre before SM5 has allocated that actor.
 """
+import actor_layout as slots_tc
 import math
 import struct
 from battledata import pack
@@ -16,7 +17,7 @@ from follow_stream import Stream
 FIELDS = (0x4140ab, 0x4140b9, 0x414173)
 DEFAULT = (0x180, 0x188, 0x1d0)
 STRIDE = 728
-GAP = 0x5e0
+GAP = slots_tc.GAP
 
 # Display and listener reads only. Player.identity() verifies one player
 # and squad 0. The HUD indexes *squads*, while the listener uses *actors*.
@@ -47,7 +48,7 @@ def listener_matches(game, previous, body):
 
 def listener_ready(game, player, offset):
     # A streaming transition can briefly leave the model without motion history.
-    if game.read(player.a-0x14a0+8, 4) != pack(player.actor-PLAYER_BODY):
+    if game.read(player.a-slots_tc.FIRST+8, 4) != pack(player.actor-PLAYER_BODY):
         return False
     history = game.read(player.actor+offset+0x190, 16)
     return len(history) == 16 and all(map(math.isfinite, struct.unpack('<4f', history)))
@@ -95,11 +96,11 @@ def linked(g, p, q, row):
 def subject(g, p, actors, q):
     """Reacquire loaded slot each sample. Neither roster index alone is stable."""
     row = formation(g, p, q)
-    if row is None or not row[5] & 1 or not 0 < row[13] < 150:
+    if row is None or not row[5] & 1 or not 0 < row[13] < slots_tc.COUNT:
         return
     group = p + 0x5020 + 616*q.slot
     slot = row[13]
-    entry = p + 0x32200 + 44*slot
+    entry = p + slots_tc.META + 44*slot
     actor = actors + STRIDE*slot
     ident = g.read(entry+12, 32)
     body = g.read(actor, 336)

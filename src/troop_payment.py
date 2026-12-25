@@ -3,6 +3,7 @@
 Each rendered body pays from its own health. A fully distant group instead
 pays from its integer troop reserve. The two representations never overlap.
 """
+import actor_layout as slots_tc
 from collections import defaultdict
 from dataclasses import dataclass,replace
 from math import ceil,cos,floor,isfinite,sin
@@ -35,7 +36,9 @@ def _member_hp(field,cmd,q):
     for role in roles:
         base=field.core.get(role,(0,))[0]
         total+=(base if 0<base<=20000 else 60.)*cmd.trooper(q,role).durability
-    return total/len(roles)
+    # Reserve points and displayed actor HP must use the same units,
+    # including when a rendered general receives cover from a distant pool.
+    return total/len(roles)*getattr(cmd,'hp_scale',1.)
 
 @dataclass
 class _Bucket:
@@ -410,9 +413,9 @@ def settle(field,cmd,sg,ab,rows,live,settled,corrected,*,hit_pulses=None):
             if field.g.read(field.a+pos,8)!=settled.get(j,ab[pos:pos+8]):continue
             unit=ident[-1]/1000.
         else:
-            if chief.actor!=150 or field.g.read(field.p+0x5020+616*j+56,4)!=U.pack(int(hp)):continue
+            if chief.actor!=slots_tc.EMPTY or field.g.read(field.p+0x5020+616*j+56,4)!=U.pack(int(hp)):continue
             origin=chief.x,chief.y,chief.z
-            unit=STANDARD_HP*cmd.stats[j].hp/1000.
+            unit=STANDARD_HP*cmd.stats[j].durability*getattr(cmd,'hp_scale',1.)/1000.
         # Some distant pools represent several HP with a single point. If
         # even the entire hit could not use one point, this pool cannot pay.
         # Keep one actual HP on the struck actor, in the current bar's scale.

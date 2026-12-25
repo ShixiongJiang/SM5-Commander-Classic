@@ -10,7 +10,7 @@ from math import isfinite
 from struct import Struct,pack,unpack_from
 from independent import writable
 from orders import writebytes,Z
-from vision import last_commander, public_commander
+from vision import fallback_marker, revealed_unit
 
 FIRST=0x188
 SPRITE=Struct('<III16sI4fI')
@@ -115,8 +115,7 @@ def supply_points(ctrl,side):
 def seen_by(sight,side,q,ctrl=None,*,owner=None):
     """The selected army must see a scout itself, even in a three-way fight."""
     if owner is None:owner=getattr(q,'owner',None)
-    if last_commander(sight,owner,side) is q and (
-            ctrl is None or public_commander(ctrl,owner,side) is q):
+    if (fallback_marker(sight,side) if ctrl is None else revealed_unit(ctrl,owner,side)) is q:
         return q
     if ctrl is not None and owner in ctrl.hidden:return None
     point=(q.x,q.z)

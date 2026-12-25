@@ -1,4 +1,5 @@
 """Single-player command bridge for the locally installed Chinese SM5 scripts."""
+import actor_layout as slots_tc
 from campaign import identify,scenes,name as role_name,unit_name,squad_type,EXTRA,role_key
 from battledata import *
 from scenario import attack,guard,capture,waypoint,hold,escort
@@ -102,9 +103,9 @@ class Bridge(Game):
         self.fan_defense=None
         self.start=0
         p=ints(self.read(0x75d490,4) or pack(0))[0]
-        if p<0x1000000 or self.read(0x75d544,4)!=pack(p+0x72340):return False
-        if self.read(p+0x35190,4)!=pack(150):return False
-        start=p+0xc7320
+        if p<0x1000000 or self.read(0x75d544,4)!=pack(p+slots_tc.SIM):return False
+        if self.read(p+0x35190,4)!=pack(slots_tc.COUNT):return False
+        start=p+slots_tc.STAGE
         sc=identify(self,start)
         if sc is None:return False
         self.start=start
@@ -268,7 +269,7 @@ class Bridge(Game):
         self.refresh()
         if issuer is None or issuer!=native_side(unit):return False
         castle=getattr(self,'fan_defense',None)
-        if castle:castle.update(self,self.start-0xc7320,self.frame)
+        if castle:castle.update(self,self.start-slots_tc.STAGE,self.frame)
         if check is not None and not check():return False
         require(len(order)==12 and order[0:2]==[220,unit])
         from march_contact import PlayerEncounterCheck

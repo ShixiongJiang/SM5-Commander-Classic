@@ -4,6 +4,7 @@ Only the starting position determines membership, including delayed spawns.
 Ordinary defense, engagement, in-castle movement and skills remain available.
 No gate state, flood condition, wall collision or deployment is changed.
 """
+import actor_layout as slots_tc
 from struct import unpack_from
 
 # Terrain 12. Outer gates connect 34–109 and 36–110. Include the tower,
@@ -45,7 +46,7 @@ def resolution(game, stage, scene):
         return None
     manager = int.from_bytes(raw, 'little')
     if not (0x100000 < manager < 0xffffe000 and
-            read(manager + 0x1b00, 4) == (stage + 0xc7320 + scene.s5).to_bytes(4, 'little')):
+            read(manager + 0x1b00, 4) == (stage + slots_tc.STAGE + scene.s5).to_bytes(4, 'little')):
         return None
     bits = read(manager + 0x1984, 8)
     if bits and len(bits) == 8 and read(0x75d550, 4) == raw:

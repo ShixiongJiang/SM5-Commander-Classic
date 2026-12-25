@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("SM5 Commander Classic")]
 [assembly: AssemblyProduct("SM5 Commander Classic")]
-[assembly: AssemblyVersion("1.1.4.0")]
-[assembly: AssemblyFileVersion("1.1.4.0")]
+[assembly: AssemblyVersion("1.1.5.0")]
+[assembly: AssemblyFileVersion("1.1.5.0")]
 
 internal static class Classic
 {
@@ -179,6 +179,28 @@ internal static class Classic
         "src/san14.py",
         "src/supply_traits.py",
         "src/water_terrain.py",
+        "src/actor_layout.py",
+        "src/battle_scale.py",
+        "src/contact_banks.py",
+        "src/crowd_radius.py",
+        "src/crowd_restart.py",
+        "src/crowd_setting.py",
+        "src/crowd_tc.py",
+        "src/crowd_tc_bodies.py",
+        "src/crowd_tc_collision.py",
+        "src/crowd_tc_draw.py",
+        "src/crowd_tc_gear.py",
+        "src/crowd_tc_hits.py",
+        "src/crowd_tc_staging.py",
+        "src/crowd_trial.py",
+        "src/duel_ai.py",
+        "src/duel_rules.py",
+        "src/musou_damage.py",
+        "src/native_discord.py",
+        "src/native_ranking.py",
+        "src/renbu.py",
+        "src/wall_defense.py",
+        "src/wall_departure.py",
     };
 
     static bool IsRedirected(string path)
@@ -253,7 +275,7 @@ internal static class Classic
 
     static void ApplyUpgrade(string home, Dictionary<string,string> updates)
     {
-        string backup = Path.Combine(home, "Classic-before-1.1.4-" + Guid.NewGuid().ToString("N"));
+        string backup = Path.Combine(home, "Classic-before-1.1.5-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backup);
         using (var data = Resource("classic.zip"))
         using (var zip = new ZipArchive(data, ZipArchiveMode.Read)) {

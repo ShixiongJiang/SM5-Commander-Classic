@@ -43,7 +43,13 @@ def exposure(cmd,chief,count):
     exposed=officer_total=0.
     for slot,weight in parts.items():
         if isinstance(slot,tuple) or weight<=0:continue
-        enemy=cmd.groups[slot]
+        # A verified human strike can contribute even though P1 never
+        # enters the NPC roster. Resolve its actual proxy seat (not always
+        # zero) and preserve the officer object used for personal effects.
+        enemy=cmd.groups.get(slot)
+        if enemy is None:
+            enemy=b.contact_roster(cmd.groups,cmd).get(slot)
+            if enemy is None:continue
         officer_total+=weight
         if not b.is_general(enemy):continue
         # Frontage already reduced the combined officer damage. Do not

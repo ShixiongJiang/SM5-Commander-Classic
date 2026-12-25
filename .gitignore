@@ -10,6 +10,8 @@ __pycache__/
 /*.json
 /*.tmp
 /*.request
+/crowd-300.on
+/crowd-300.once
 
 # Classic uses the original rule-based commander. Keep training and inference
 # artifacts in the separate development repository.

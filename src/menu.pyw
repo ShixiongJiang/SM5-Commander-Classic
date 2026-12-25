@@ -128,7 +128,13 @@ class Menu:
         return {i:label for i,label in units.items() if i not in linked or
                 (linked[i]!=0 and linked[i] not in b.units and linked[i] not in hidden)}
     @property
-    def opponents(self):return factions.hostile_army(self.game,self.side)
+    def opponents(self):
+        units=factions.hostile_army(self.game,self.side)
+        if getattr(self,'kind',None)=='敵將' and getattr(self.ai,'controls',None):
+            # Keep faction colours, sight and direct strategy targets intact.
+            return {**units,**{i:name for i,name in self.troops.items()
+                              if strategy_orders.traitor(self.ai,self.side,i)}}
+        return units
     @property
     def bases(self):return bases_for(self.game,self.side)
     @property
@@ -1183,6 +1189,7 @@ class Menu:
                 if i is None:tip='請先選擇武將'
                 elif locked:tip=story or '受制期間無法施計'
                 elif points<price*UNIT:tip=f'{key}需要 {price} 策略點'
+                elif key=='離間':tip='使敵軍反攻友軍，友軍也能迎擊該隊'
                 elif key in schemes.PREPARATIONS:
                     tip=ai.status.get('trap_eligibility',{}).get(str(i),{}).get(key) or '原地準備 30 秒，受攻擊或離開即中斷'
             self.action_row(403,226+22*k+(2 if k>=3 else 0),107,20,key,
@@ -1213,7 +1220,8 @@ class Menu:
             self._compact=None
             self.editor.draw()
             return
-        if self.ai and getattr(self,'kind',None)=='敵將' and self.target is not None and not self.seen(self.target):self.target=None
+        if (self.ai and getattr(self,'kind',None)=='敵將' and self.target is not None
+                and (self.target not in self.opponents or not self.seen(self.target))):self.target=None
         if self.ai and not self.opened:
             # Keep timers and visibility current, without tearing down the Tk
             # canvas each time the same two labels are requested.
@@ -1356,7 +1364,7 @@ class Menu:
                 f'策略點起始 {planning.opening_points(self.game,self.side)}、上限 {planning.CAP}。每分回 {planning.BASE_WEIGHT/(UNIT*planning.WEIGHTS_PER_MINUTE):g}，軍師智越高另加至多 {planning.ADVISER_FACTOR/planning.WEIGHTS_PER_MINUTE:g}，交戰時加成剩 25%。',
                 '其他在場武將智超過 80 均可助策，超出部分按平方計算。受控或撤退者暫不貢獻。',
                 f'{SCHEME_PRICES} 策略點，不耗軍令。選 {schemes.RANGE:g} 格內可見敵將，雙方智決定成敗與時長。',
-                '挑釁使敵將追擊施計者，離間使其反攻友軍，偽報須再點地圖指定去處。',
+                '挑釁使敵將追擊施計者，離間令其與友軍互攻，偽報須再點地圖指定去處。',
                 f"火計準備限據點或森林，落石準備限高地或崖頂。各耗 {schemes.COSTS['火計準備']} 策略點，威力與時長看智和個性。",
                 '原地準備 30 秒，移動、接戰或遭射擊台攻擊即中斷且不退點。就緒後可離開，敵入即發。',
                 f'落石最長 {ROCK_LIMIT} 秒。準備落石止步最長 {ROOT_LIMIT} 秒，特殊技 {AUTO_ROOT_CHANCE:.0%}、最長 {AUTO_ROOT_LIMIT} 秒。受控時不受令。',
@@ -2022,7 +2030,7 @@ class Menu:
                     c.create_line(*perimeter,fill=colour,dash=(2,3))
             def known(q):
                 return q.slot<0 or (q.owner not in self.ai.hidden and
-                        seen_by(v,self.side,q) is not None)
+                        seen_by(v,self.side,q,self.ai) is not None)
             for enemy in (q for side in factions.opponents_of(self.game,self.side) for q in v.sides[side]):
                 reach,close=ranges(enemy,concealed)
                 if not isfinite(enemy.yaw) or all(distance(p,(enemy.x,enemy.z))>max(9,reach+3) for p in points) or not known(enemy):continue

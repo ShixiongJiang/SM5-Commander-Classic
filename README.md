@@ -2,16 +2,22 @@
 
 《真·三國無雙 5》繁体中文 PC 版的战场指挥模组。包含 45 个剧本、战前编辑器、F6 军令面板、计策、武将个性和战报。电脑使用经典版的规则指挥逻辑，无需模型或 GPU 推理。
 
-**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.4/SM5-Commander-Classic.exe)**
+**[下载 Windows 64 位版 · SM5-Commander-Classic.exe](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.5/SM5-Commander-Classic.exe)**
 
 [English setup](#english-setup) · [军令说明](docs/軍令說明.md) · [个性说明](docs/個性說明.md) · [战役军师](docs/戰役軍師.md)
 
+### 经典版 1.1.5
+
+- 首次启动默认最多同屏 **300 人**。实际人数取决于附近部队和游戏加载情况，战场编队总数不变。
+- 想改回 150 人，先关闭游戏，打开 `CommanderClassic/Editor.cmd`，进入「戰前編輯 → 玩家部隊 → 主角設定 → 同屏人數上限」，点 **150 人**。选项自动保存，重新启动游戏生效。选 **300 人** 可重新启用扩展。
+- 扩展模式异常退出后，下次启动自动回退到 150 人。若在密集战场出现卡顿或不稳定，也可选择 150 人。
+- 武将可更早起手，目标倒下或离开攻击范围后可转向附近敌人继续连击。修正关羽等武将轻攻击经常只打一下的问题，改进攻城登梯和城墙接敌。
+- 保留经典版规则指挥，不含学习模型。
+
 ### 经典版 1.1.4
 
-Windows 启动器已更新至 **1.1.4**。电脑继续使用经典版的规则指挥，不含训练模型。
-
 - 主角按所选武将的四维、个性、战法和周围部队计算攻防与体力。体力条按实际体力上限显示。在「戰前編輯 → 玩家部隊 → 主角設定」可分别设置移动加速、跳跃增强、受伤与敌军锁定。
-- 更新 45 个剧本的部署、据点守军和武将效果。军师智力差会影响全军施计成功率。敌军只剩总大将一队时，其位置会公开。
+- 更新 45 个剧本的部署、据点守军和武将效果。军师智力差会影响全军施计成功率。
 - 「突擊準備」花费 1 军令，「突擊」再花费 0.5 军令。「火計準備」和「落石準備」各花费 1 策略点。
 
 ### 经典版 1.1.3
@@ -38,7 +44,7 @@ Windows 启动器已更新至 **1.1.4**。电脑继续使用经典版的规则�
 | 没有保留下载的 EXE | 双击 `Play.cmd` |
 | 异常退出后还原 | 关闭游戏，双击 `Restore.cmd`，等待完成提示 |
 
-**從 1.1.0 至 1.1.3 更新**　先關閉遊戲與舊啟動器，再雙擊新版 EXE。程式會更新未修改的舊版檔案及劇本。個人編輯過或已移除的劇本會保持原狀。替換前的檔案會備份至 CommanderClassic 下的 Classic-before-1.1.4-… 資料夾。若曾自行修改程式碼，請先備份，啟動器不會覆蓋未識別的程式。
+**從 1.1.0 至 1.1.4 更新**　先關閉遊戲與舊啟動器，再雙擊新版 EXE。程式會更新未修改的舊版檔案及劇本。個人編輯過或已移除的劇本會保持原狀。替換前的檔案會備份至 CommanderClassic 下的 Classic-before-1.1.5-… 資料夾。若曾自行修改程式碼，請先備份，啟動器不會覆蓋未識別的程式。
 
 **已有 1.0 版**　请先退出旧版并完成还原。新版使用单独的 `CommanderClassic` 文件夹，保留旧版 `CommanderMod`，不会自动迁移个人编辑。不要同时运行两个版本。
 
@@ -60,7 +66,9 @@ Windows 启动器已更新至 **1.1.4**。电脑继续使用经典版的规则�
 
 ## English setup
 
-The **v1.1.4** Windows download includes revised deployments across 45 scenarios, officer effects, player combat stats and health display, independent movement and jump settings, and updated order and tactic costs. Computer armies use the Classic rule-based commander.
+**v1.1.5** starts with a limit of **300 on-screen characters** on fresh installs. To switch, close SM5, open `CommanderClassic/Editor.cmd`, go to **戰前編輯 → 玩家部隊 → 主角設定 → 同屏人數上限**, select **150 人** or **300 人**, then relaunch. After an abnormal exit in expanded mode the next launch falls back to 150. You can re-enable 300 from the same screen. The battlefield formation limit is unchanged.
+
+Officers can attack from farther away and continue light combos against nearby targets. Siege and wall combat have also been updated. Computer armies use the Classic rule-based commander. No learned models are included.
 
 Open **戰前編輯 → 玩家部隊** to attach soldiers and regular or named deputies to the player. Save your scenario and relaunch. They follow you, fight and take damage normally. Friendly bases share their regular reinforcement quota with your troops. Avoid selecting a deputy or a hero flagged by the editor as your playable character.
 
@@ -68,7 +76,7 @@ Open **主角設定** in the same tab to set enemy targeting and player damage s
 
 Guandu 208 has revised deployments and awards Cao Cao up to 400 morale for taking Wuchao. At Fan Castle 231, losing control of the north exit pauses progress toward the flood. The update also improves gate combat, retreat routing, base recovery and the timing of charges and traps.
 
-**[Download the Windows EXE](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.4/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
+**[Download the Windows EXE](https://github.com/sj-0330/SM5-Commander-Classic/releases/download/v1.1.5/SM5-Commander-Classic.exe)** for Windows 10 or 11 x64. This release bundles its own runtime. No Python installation, ZIP extraction or package manager is needed. The GitHub source archives are for developers.
 
 1. Close the game and back up your saves. You need a writable installation of the supported Traditional Chinese PC edition.
 2. Double-click **SM5-Commander-Classic.exe**. Choose **SM5_WIN.exe** the first time, or put the download next to it for automatic detection.
@@ -76,7 +84,7 @@ Guandu 208 has revised deployments and awards Cao Cao up to 400 morale for takin
 
 **F6** commands your army. **F7** inspects the opposing army in single-player. **F8** toggles the movement boost. The classic rule-based commander runs locally. The interface and reports use Traditional Chinese.
 
-**Updating from 1.1.0 through 1.1.3**  Close the game and the old launcher, then run the new EXE. It updates recognized program files and unchanged scenarios. Edited or removed scenarios, player options and saves are preserved. Replaced files are backed up under CommanderClassic/Classic-before-1.1.4-…. The update stops if it finds an unrecognized change to a program file.
+**Updating from 1.1.0 through 1.1.4**  Close the game and the old launcher, then run the new EXE. It updates recognized program files and unchanged scenarios. Edited or removed scenarios, player options and saves are preserved. Replaced files are backed up under CommanderClassic/Classic-before-1.1.5-…. The update stops if it finds an unrecognized change to a program file.
 
 In the installed **CommanderClassic** folder, **Editor.cmd** opens the pre-battle editor and **Play.cmd** launches the game. Both use the bundled runtime. The launcher stores the game folder in `%LOCALAPPDATA%\SM5-Commander-Classic\game.txt`. Version 1.0 installations in `CommanderMod` stay separate. Restore the old version before using this one. Personal edits are not copied automatically.
 

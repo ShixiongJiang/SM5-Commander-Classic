@@ -4,6 +4,7 @@ The only output is a request for the NPC's native special action. SM5 owns the
 animation, effect pool, upgrades, duration, base ignition and direct hits.
 Record native base ticks separately for Commander's per-ignition limit.
 """
+import actor_layout as slots_tc
 from math import hypot,isfinite
 from struct import unpack_from
 from skills import FIRE,SPECIAL,SKILL_TYPES,FPS,formation
@@ -17,9 +18,9 @@ def real(buf,n):return unpack_from('<f',buf,n)[0]
 SPECIAL_ACTION=36
 def fire_timer(field,sg,ab,slot):
     """Validate the stock actor and read the actual remaining fire frames."""
-    rec=0x32200+slot*44
+    rec=slots_tc.META+slot*44
     body=slot*728
-    if (not 1<=slot<150 or sg[rec+40]&9 or word(sg,rec+32)!=3
+    if (not 1<=slot<slots_tc.COUNT or sg[rec+40]&9 or word(sg,rec+32)!=3
         or word(ab,body+0x150)!=3 or word(ab,body+0x158)>6
         or word(ab,body+0x14c)!=field.p+rec or word(ab,body+0xe8)&3
         or unpack_from('<H',ab,body+0x38)[0]!=slot):return None
@@ -86,7 +87,7 @@ class Fire:
             cast=skills.casts[q.team,q.role]
             if j not in rendered or not q.active&1 or not q.observed:continue
             slot,ident=rendered[j]
-            rec=0x32200+slot*44
+            rec=slots_tc.META+slot*44
             body=slot*728
             # Only an actual NPC with its own fire loadout. Model aliases
             # with a different skill must never activate that other skill.
@@ -123,7 +124,7 @@ class Fire:
                 or not cast.impact or cast.impact[-1]!=q.key or cast.fire_confirmed>=cast.special
                 or cmd.locked(q) or q.owner in field.withdrawals or q.owner in getattr(cmd,'withdrawing',()) or not field.officer_ok(q)
                 or frame-cast.fire_request<36 and cast.fire_request>=0):continue
-            addr=root+0xfb40+144*slot
+            addr=root+slots_tc.AI+144*slot
             ai=read(addr,144)
             if not ai or len(ai)!=144:continue
             clock=read(root+0x30c24,4)
@@ -171,7 +172,7 @@ class Fire:
         # Native area damage is already resolved by SM5. Prevent the normal
         # melee limiter from refunding it. No HP writes in this adapter.
         read=field.g.read
-        base=field.a-0x14a0
+        base=field.a-slots_tc.FIRST
         if not any(r.get('fire') for r in field.skills.report.values()) and not self.traces and not self.totals['confirmed']:
             return
         ptr=read(base+16,4)
@@ -182,8 +183,8 @@ class Fire:
                 for off in range(0,15600,156):
                     if not shots[off+146]:continue
                     kind,_,owner=unpack_from('<HHH',shots,off+116)
-                    if kind not in (242,243,244) or not 1<=owner<150:continue
-                    r=0x32200+44*owner
+                    if kind not in (242,243,244) or not 1<=owner<slots_tc.COUNT:continue
+                    r=slots_tc.META+44*owner
                     if word(sg,r+12)!=owner or word(sg,r+32)!=3:continue
                     team=word(sg,r+16)
                     x,y,z=unpack_from('<3f',shots,off)

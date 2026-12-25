@@ -1,6 +1,6 @@
 """Native near-field selection for the single-player follow camera.
 
-SM5 has 150 regular actors. The unit table, including positions for unrendered
+With either actor capacity the unit table, including positions for unrendered
 officers, lives in the game's permanent arena. Use the selected squad's vector
 as the distance origin at the five streaming-only reads. No actor allocation,
 player position, global nearest-player query or physical spawn check changes.

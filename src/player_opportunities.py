@@ -95,7 +95,7 @@ class Opportunities:
             if t.reaction(q,'shout',True):delay=0
             self.window+=INTERVAL+bound(delay-t.reaction(q,'advance',True),-4,4)*FPS
             if guaranteed:self.progress=100.
-        self.progress=min(100.,self.progress+special_chance(TIER.get(q.role,0),dt,modifier))
+        self.progress=min(100.,self.progress+special_chance(TIER.get(q.role,0),dt,modifier,role=q.role))
         if self.progress>100.-1e-8:self.progress=100.
 
     def start(self,frame,q,d,t,r,skill):

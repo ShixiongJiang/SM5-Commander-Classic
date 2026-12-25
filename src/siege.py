@@ -34,6 +34,7 @@ the gate's ground includes the wall walk and ladders again. No
 code, file or archive is edited. An empty file named siege.off beside this
 one turns the rules off and puts the table rows and the number back.
 """
+import actor_layout as slots_tc
 import struct,math,hashlib,time
 from typing import NamedTuple
 from campaign import HERE,identify,pack,ints,gate_count,split,read_record
@@ -90,7 +91,7 @@ STONE=10
 # In sight an engine is a real figure with its own health and attack, and
 # only a real hit removes it. Visible rams retain their native HP. The
 # catapult uses its crew's strength and SPENT attack to avoid double hits.
-ACTORS,ACTOR,BODIES,BODY,BODY_KIND=0x32200,44,0x75d51c,728,0x71f8a4
+ACTORS,ACTOR,BODIES,BODY,BODY_KIND=slots_tc.META,44,0x75d51c,728,0x71f8a4
 RAM_HP_FACTOR=3
 SPENT=1.
 # A raised ladder can grant off-screen access. The attacking squad still
@@ -120,7 +121,7 @@ LADDER,LADDERS=0x34,20
 REGIONS,REGION,WAYS=0x356d8,0x44c,0x10
 WALK=6.5                          # map squares from the door: the stretch of wall that belongs to a gate
 protect=function(kernel,'VirtualProtectEx',w.BOOL,P,P,Z,w.DWORD,ct.POINTER(w.DWORD))
-IDLE=struct.pack('<12H',*(300,150,30)*4)
+IDLE=struct.pack('<12H',*(300,slots_tc.EMPTY,30)*4)
 F=struct.Struct('<f')
 
 # Model record 8, columns 6..8. The game can draw an engine without exposing
@@ -437,13 +438,13 @@ def engines(g,a,k,p=None,gate=None):
 
 def actors(g,p,wanted):
     """The figures in sight of the given squads, as (health address, squad, member, most, health, bar)."""
-    rows,base=g.read(p+ACTORS,ACTOR*150),u32(g,BODIES)
-    if len(rows)!=ACTOR*150 or not base or not wanted:return []
+    rows,base=g.read(p+ACTORS,ACTOR*slots_tc.COUNT),u32(g,BODIES)
+    if len(rows)!=ACTOR*slots_tc.COUNT or not base or not wanted:return []
     out=[]
-    for slot in range(1,150):
+    for slot in range(1,slots_tc.COUNT):
         index,_,j,m=struct.unpack_from('<4I',rows,ACTOR*slot+12)
         if index!=slot or j not in wanted or m>=30 or rows[ACTOR*slot+40]&1:continue
-        addr=base+0x14a0+BODY*slot
+        addr=base+slots_tc.FIRST+BODY*slot
         body=g.read(addr,268)
         if len(body)!=268 or word(body,0)!=BODY_KIND:continue
         most,health,bar=struct.unpack_from('<3f',body,256)
@@ -644,7 +645,7 @@ class Siege:
         # Waiting for frame one can leave already spawned guards at menu stats.
         raw=g.read(0x75d490,12)
         p,st,a=struct.unpack('<3I',raw) if len(raw)==12 else (0,0,0)
-        sc=identify(g,p+0xc7320) if p>=0x1000000 and a==p-0x34fa0 and st==STATE else None
+        sc=identify(g,p+slots_tc.STAGE) if p>=0x1000000 and a==p-slots_tc.BEFORE and st==STATE else None
         for text in engine_numbers(g,index=sc.index if sc else None):
             log(text+', for the stages loaded from now on')
         for addr,old,new,done,name in NUMBERS:
@@ -654,7 +655,7 @@ class Siege:
             self.numbers[addr]=slow
         for addr,ours,theirs,text in RETIRED:
             if g.read(addr,len(ours))==ours and fixed(g,addr,ours,theirs):log(text)
-        if not sc or not gate_count(sc) or g.read(p+0x35190,4)!=pack(150):return
+        if not sc or not gate_count(sc) or g.read(p+0x35190,4)!=pack(slots_tc.COUNT):return
         frame=u32(g,0x768110)
         if self.battle!=(p,sc.index) or frame<self.frame:
             self.posted.clear()
@@ -960,7 +961,7 @@ class Siege:
         shown={j:word(head,0x14) for j,_,head in men if word(head,0x14)}
         figures=[row for row in actors(g,p,shown) if shown[row[1]]&(1<<row[2])]
         if figures and contact is None:
-            contact=self.contacts(g,p,p-0x34fa0,gate,k,rows)
+            contact=self.contacts(g,p,p-slots_tc.BEFORE,gate,k,rows)
         seen=set()
         for addr,j,m,most,health,bar in figures:
             seen.add((j,m))
@@ -1042,7 +1043,7 @@ class Siege:
         return False
     def scaled(self,g,p,gate,k):
         """True while a live squad of the attacking side stands on gate k's wall walk."""
-        return self.contacts(g,p,p-0x34fa0,gate,k,()).scaled
+        return self.contacts(g,p,p-slots_tc.BEFORE,gate,k,()).scaled
     def aim(self,g,sc,p,a,st,gate,k,was,park=None):
         """What the unseen ballistae of gate k shot at this turn: catapults first, then the ram, then troops.
 
@@ -1178,7 +1179,7 @@ class Siege:
         if u>=80 or attack!=80 or not b[0x18] or not m or u32(g,st+0x1f0)!=1:return
         sg=read(p,0x356d4)
         ai=read(a,0xfb40)
-        if len(sg)!=0x356d4 or len(ai)!=0xfb40 or word(sg,0x35190)!=150:return
+        if len(sg)!=0x356d4 or len(ai)!=0xfb40 or word(sg,0x35190)!=slots_tc.COUNT:return
         r,f=owner(u),144*u
         if word(sg,r+32)!=u or word(sg,r+40)!=side or word(sg,r+48)!=GUARD:return
         flags=word(sg,r+68)
@@ -1247,7 +1248,7 @@ class Siege:
         logic(f,pos)
         logic(f+32,high+pos*2+turn*2)
         logic(f+131,bytes([node,128,node,node,node]))
-        def same():return read(0x75d490,12)==raw and read(p+0xc7320,92)==sc.raw[:92]
+        def same():return read(0x75d490,12)==raw and read(p+slots_tc.STAGE,92)==sc.raw[:92]
         def ready():
             return same() and not u32(g,0x768110) and u32(g,st+0x1f0)==1 and u32(g,OBJECTS)==m
         if not all(private(g,addr,len(new)) for addr,_,new in edits):return

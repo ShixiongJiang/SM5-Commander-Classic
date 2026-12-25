@@ -1,0 +1,341 @@
+"""Traditional Chinese edition only. Verify the complete plan before changing a byte.
+
+Ordinary bodies 0..299, horses 300..399, special actors 400..449.
+450 is an absent actor. The two human seats keep the original unbound ID 600.
+The battlefield formation limit and the disk representation stay independent.
+Each row groups identical operand changes by exact image address.
+"""
+from struct import pack
+import crowd_tc_bodies as bodies
+import crowd_tc_gear as gear
+import crowd_tc_draw as draw
+import crowd_tc_staging as staging
+import crowd_tc_hits as hits
+import crowd_tc_collision as collision
+
+N, EMPTY = 300, 450
+def word(v):return pack('<I',v & 0xffffffff)
+def jump(a,t):return b'\xe9'+word(t-a-5)
+
+_FIELDS = (
+    # KO credit reads field-actor metadata. No attacker is 450, which
+    # also identifies an empty player seat. Skip all IDs >= 300 (unsigned)
+    # before looking up the attacker, still processing the victim at 53B494.
+    ('7410', '7310', (0x53b482,)),
+    # Camera streaming per update. Keep the original queue priorities,
+    # range, score hysteresis and placement checks for every candidate.
+    ('83f805', '83f80a', (0x5307fa,)),
+    ('83f832', '83f864', (0x53082c,)),
+    # AI
+    ('40fb0000', '00100300', (
+        0x43de0c, 0x43e1f8, 0x43ea1b, 0x44234b, 0x442352, 0x4427d0, 0x446e9c, 0x446ea3,
+        0x447036, 0x447046, 0x44b0fd, 0x44eb88, 0x4501ae, 0x450248, 0x452591, 0x452651,
+        0x456034, 0x45617d, 0x456494, 0x45661e, 0x456647, 0x456ad0, 0x456ad7, 0x456b60,
+        0x456b67, 0x456bfe, 0x456cbe, 0x456f8e, 0x45704e, 0x457390, 0x45a05e, 0x45ea3b,
+        0x45ec7c, 0x45edcd, 0x45fbcc, 0x46008b, 0x460345, 0x466df1, 0x469b37, 0x470d94,
+        0x470d9b, 0x47110d, 0x471114, 0x473e93, 0x474256, 0x474326, 0x4743f6, 0x4744a0,
+        0x474540, 0x4745e0, 0x4746e0, 0x4749fd, 0x474abe, 0x47847e, 0x478e42, 0x479813,
+        0x47a229, 0x47a335, 0x47a49f, 0x47acc3, 0x47b126, 0x47b200, 0x47b250, 0x47b357,
+        0x47b3b8, 0x47b576, 0x47b6af, 0x47b6d9, 0x47b7ee, 0x47bc26, 0x47bce5, 0x47d18d,
+        0x47e911, 0x47eff6, 0x47f417, 0x47f427, 0x47f6a9, 0x47f9b5, 0x4805e6, 0x4fbec6,
+        0x4fbecd, 0x51d199, 0x52f6eb, 0x52f970, 0x52fc35, 0x53356b, 0x533572, 0x6cc077,
+        0x6d0187,
+    )),
+    ('48fb0000', '08100300', (
+        0x44703f, 0x44eb7e, 0x45258a, 0x45264a, 0x45648a, 0x478e38, 0x47b34d, 0x47d183,
+        0x47f420,
+    )),
+    ('78fb0000', '38100300', (
+        0x43de05, 0x456a97, 0x456b27, 0x475047, 0x4805df,
+    )),
+    ('7cfb0000', '3c100300', (
+        0x43a5df, 0x441dd0, 0x444093, 0x4460b3, 0x451ae2, 0x451d78, 0x451f80, 0x4740af,
+        0x47419f, 0x47424f, 0x47431f, 0x4743ef, 0x4747e2, 0x479f8f, 0x52621c, 0x5353c4,
+    )),
+    ('80fb0000', '40100300', (
+        0x4649c6, 0x466e58,
+    )),
+    ('8cfb0000', '4c100300', (
+        0x51d1aa,
+    )),
+    ('9cfb0000', '5c100300', (
+        0x47b9ac,
+    )),
+    ('c0fb0000', '80100300', (
+        0x437086, 0x439d21, 0x4501a6, 0x450240, 0x455ef0, 0x455f0a, 0x455f24, 0x455f3e,
+        0x455f58, 0x456175, 0x456613, 0x45663c, 0x456bf6, 0x456cb5, 0x456f86, 0x457045,
+        0x45a057, 0x466de9, 0x469b2f, 0x473dd6, 0x479ca6, 0x47a32d, 0x47a5be, 0x47b7e6,
+        0x47de9c, 0x47e909, 0x47efee, 0x47f6a1, 0x47f9ae,
+    )),
+    ('c9fb0000', '89100300', (
+        0x4e3db3,
+    )),
+    ('ccfb0000', '8c100300', (
+        0x456dbe, 0x45714e,
+    )),
+    # ai allocation
+    ('500c0300', '500c0400', (
+        0x45ed12,
+    )),
+    # body allocation
+    ('706e0400', '00a00900', (
+        0x4e831c,
+    )),
+    # capacity
+    ('9600', '2c01', (
+        0x4e1c64, 0x4e3cd0, 0x4e3d10, 0x4f75b9, 0x4f9527,
+    )),
+    ('96000000', '2c010000', (
+        0x4273a2, 0x4275af, 0x4278cd, 0x427bb1, 0x42a16e, 0x42a1bd, 0x42a27e, 0x42a2cf,
+        0x4318d1, 0x437077, 0x43dde6, 0x43e1cc, 0x43e9fd, 0x442327, 0x4427b0, 0x445ac8,
+        0x446e44, 0x446fe6, 0x44b0ee, 0x44eb56, 0x450191, 0x450227, 0x45646c, 0x456557,
+        0x456604, 0x45662d, 0x456ef2, 0x457272, 0x457398, 0x45ea30, 0x45ec71, 0x45edd2,
+        0x45fbd1, 0x46013b, 0x46031c, 0x460384, 0x4649ce, 0x466e60, 0x473e23, 0x474920,
+        0x4749bb, 0x474a06, 0x474a24, 0x474ac7, 0x474ae5, 0x474b89, 0x474d25, 0x474ec2,
+        0x47504f, 0x4784dd, 0x47852b, 0x478536, 0x478e14, 0x478eb7, 0x479216, 0x4797f5,
+        0x479c8e, 0x47a2ac, 0x47a47f, 0x47a4e0, 0x47a607, 0x47b03e, 0x47b222, 0x47b299,
+        0x47b32a, 0x47b462, 0x47b55e, 0x47b697, 0x47b6c1, 0x47b703, 0x47b7b0, 0x47b7c6,
+        0x47b8bf, 0x47ba50, 0x47bb4f, 0x47bbf4, 0x47bc07, 0x47bc38, 0x47bcaa, 0x47bcc9,
+        0x47bd11, 0x47c768, 0x47d059, 0x47d160, 0x47de86, 0x47e3b2, 0x47e8ed, 0x47efd5,
+        0x47f664, 0x47f972, 0x47fe21, 0x47ff82, 0x48059d, 0x4f623e, 0x50f1f3, 0x5299a6,
+        0x52bc90, 0x52c099, 0x52fdf5, 0x530210, 0x53958e, 0x53af45, 0x53b177, 0x53b45c,
+        0x53ebfe, 0x53ec17, 0x53ec34, 0x53ec51, 0x54c6d2, 0x557077, 0x557256, 0x561311,
+        0x57de06, 0x6c8d26, 0x6cc06a, 0x6d017a, 0x6d18f2, 0x6d1a72,
+    )),
+    # empty
+    ('9600', 'c201', (
+        0x439b6b, 0x439bab, 0x43a0eb, 0x455cb3, 0x455da3, 0x46612f, 0x4666ce, 0x4666fe,
+        0x46672d, 0x466c0f, 0x46704b, 0x4672ad, 0x46747b, 0x4674cb, 0x46751b, 0x46756b,
+        0x4675bb, 0x4675fb, 0x46829b, 0x4682cb, 0x4f7805, 0x4f79ad, 0x4f7ae6, 0x5300ce,
+    )),
+    ('96000000', 'c2010000', (
+        0x42715a, 0x42a767, 0x42e7b3, 0x42e84c, 0x430afe, 0x434ee8, 0x439d0c, 0x43e6b5,
+        0x447f86, 0x45256a, 0x45262a, 0x455e72, 0x455ebf, 0x455edf, 0x4560c6, 0x456224,
+        0x4565c9, 0x45694d, 0x466d76, 0x475555, 0x4783d9, 0x478dfa, 0x479188, 0x47928a,
+        0x47a46c, 0x47a4b7, 0x47a4d3, 0x47d42a, 0x47dede, 0x47e5ca, 0x47fd88, 0x4e7df2,
+        0x4f6b69, 0x4fdb05, 0x50c896, 0x50c8b0, 0x515848, 0x522cc8, 0x522d12, 0x523531,
+        0x523924, 0x523acc, 0x52409d, 0x528116, 0x52b874, 0x52c0c2, 0x52f759, 0x52f7a3,
+        0x52f996, 0x5302bf, 0x532a93, 0x532baa, 0x532bbc, 0x532bd5, 0x532bfa, 0x532c07,
+        0x5354e7, 0x535d9b, 0x5395cd, 0x53b3a3, 0x53ecd3, 0x53f116, 0x53f465, 0x53f510,
+        0x556f90, 0x557029, 0x557089,
+    )),
+    # grid
+    ('c47a0200', '00ba0300', (
+        0x457d80, 0x45eadc, 0x45ebe0, 0x45fd63, 0x475c72, 0x47851b, 0x59a01e,
+    )),
+    ('c87a0200', '04ba0300', (
+        0x475c6b,
+    )),
+    # grid heads
+    ('08070000', '100e0000', (
+        0x47493f, 0x4749a3,
+    )),
+    ('08130000', '101a0000', (
+        0x474a5f, 0x4750b9, 0x4750f4, 0x47511c, 0x475144, 0x47520e,
+    )),
+    ('0c130000', '141a0000', (
+        0x474a65,
+    )),
+    ('10070000', '180e0000', (
+        0x474a2c, 0x474aed, 0x474c59, 0x474e19,
+    )),
+    ('10130000', '181a0000', (
+        0x474a6b,
+    )),
+    ('14130000', '1c1a0000', (
+        0x474a71,
+    )),
+    ('18130000', '201a0000', (
+        0x474a77,
+    )),
+    ('1c130000', '241a0000', (
+        0x474a7d,
+    )),
+    ('20130000', '281a0000', (
+        0x474a83,
+    )),
+    ('24130000', '2c1a0000', (
+        0x474a8e,
+    )),
+    ('28130000', '301a0000', (
+        0x474a4d, 0x474b0f, 0x474f0d, 0x474f70, 0x474f78,
+    )),
+    ('28370000', '303e0000', (
+        0x474a94, 0x474fcc, 0x47500f, 0x47502e, 0x475071, 0x475093,
+    )),
+    # grid target
+    ('90e30000', 'd4290200', (
+        0x47af2a,
+    )),
+    # indirect references and unsigned bounds
+    ('000e0100', '60cc0000', (
+        0x460174, 0x46a6f3, 0x46a6fa, 0x47d9ce, 0x47d9d5,
+    )),
+    ('28130000', '301a0000', (
+        0x46fac5, 0x46fae9,
+    )),
+    ('4c0e0100', 'accc0000', (
+        0x47c3b9,
+    )),
+    ('7d', '73', (
+        0x4e1c66, 0x4e3cd2, 0x4e3d12,
+    )),
+    ('80dc0000', 'bc1b0200', (
+        0x41ebc1, 0x4465d0, 0x45f110, 0x45f6e0, 0x46a681, 0x46a7ef, 0x46a83e, 0x46a850,
+        0x46fa64, 0x46fabc, 0x46fb48,
+    )),
+    ('8d', '83', (
+        0x4f75bc, 0x4f952a,
+    )),
+    ('a8130100', 'ec590200', (
+        0x470d57,
+    )),
+    ('a8ef0000', 'ec350200', (
+        0x4718d8, 0x4719da,
+    )),
+    # map
+    ('cc8d0200', '10d40300', (
+        0x47277d, 0x4729fd,
+    )),
+    ('ecb10200', '30f80300', (
+        0x4727a3, 0x472a2a,
+    )),
+    # meta loop
+    ('c8190000', '90330000', (
+        0x577b82, 0x58bae6,
+    )),
+    # metadata
+    ('00220300', '00240700', (
+        0x4271be, 0x4278d5, 0x427bb9, 0x42ea10, 0x4311d7, 0x431c7e, 0x431d1c, 0x431dec,
+        0x431e72, 0x431ef6, 0x432053, 0x4da533, 0x4e1d61, 0x4fbbfb, 0x4fdc8c, 0x52351c,
+        0x52390f, 0x524088, 0x528d4b, 0x52a1f0, 0x52a410, 0x52a425, 0x52a788, 0x52b508,
+        0x52b926, 0x52c0ad, 0x52cf73, 0x52dd0e, 0x52f382, 0x52f724, 0x52f9fa, 0x5391b0,
+        0x53aecb, 0x53b26f, 0x53b386, 0x53b436, 0x53b48c, 0x53b881, 0x53f4f9, 0x5570a0,
+        0x562cac, 0x57de2a, 0x6d18fc, 0x6d1a7c,
+    )),
+    ('0c220300', '0c240700', (
+        0x4313e2, 0x4316a6, 0x468c89, 0x468dfe, 0x52381d, 0x5275b1, 0x52a9cc, 0x52ee85,
+        0x52f1c9, 0x5392f2, 0x53a845, 0x544508,
+    )),
+    ('10220300', '10240700', (
+        0x42a174, 0x42a284, 0x43b622, 0x43c26f, 0x43de1c, 0x43de23, 0x43e208, 0x43e21e,
+        0x43ea28, 0x43ea3c, 0x4427c6, 0x4427e4, 0x44299f, 0x442ed2, 0x443c1b, 0x44ebe8,
+        0x45255e, 0x45261e, 0x4526f5, 0x4547a5, 0x4547e0, 0x45480b, 0x456056, 0x4561db,
+        0x456aa2, 0x456b32, 0x456c2f, 0x456ea1, 0x456fbf, 0x457232, 0x45743b, 0x474cf1,
+        0x474eaf, 0x475066, 0x476b9e, 0x476bb6, 0x4775e0, 0x4775f4, 0x477752, 0x479043,
+        0x479493, 0x479820, 0x479834, 0x479c17, 0x479e28, 0x479eba, 0x479ed9, 0x47b30b,
+        0x47b977, 0x47b9f8, 0x47bb09, 0x47c537, 0x47cc0a, 0x47ce0d, 0x4805f6, 0x4da2fc,
+        0x4e3cdd, 0x4e3d1d, 0x4f75d3, 0x4f9547, 0x4fb3e6, 0x51c4ea, 0x52a409, 0x52cf6c,
+        0x53007f, 0x5395a9, 0x54e234, 0x562ca5, 0x57b213,
+    )),
+    ('14220300', '14240700', (
+        0x44690f, 0x473e5c, 0x4e1c76, 0x52bc8b, 0x52f712, 0x52fa8d, 0x5300aa, 0x530140,
+        0x53b42f, 0x53f5ad, 0x577b58, 0x57de1f, 0x58bab8,
+    )),
+    ('18220300', '18240700', (
+        0x43b724, 0x43bb05, 0x441e65, 0x442f76, 0x443e18, 0x443f84, 0x445730, 0x4457ec,
+        0x450b17, 0x450d22, 0x450ef9, 0x45146f, 0x452715, 0x466e0b, 0x473f77, 0x475a86,
+        0x47a856, 0x47a9be, 0x47aab3, 0x47b14d, 0x47b156, 0x47b16b, 0x47b174, 0x52f71a,
+    )),
+    ('1c220300', '1c240700', (
+        0x43190a, 0x43d07e, 0x43d13d, 0x43d564, 0x43dae7, 0x43ddb8, 0x43e539, 0x43eb40,
+        0x43ece2, 0x43f022, 0x440e29, 0x441a14, 0x442108, 0x442728, 0x443317, 0x448cc7,
+        0x44eaa1, 0x456dfe, 0x45718f, 0x473fe5, 0x4740db, 0x4741ca, 0x4742d2, 0x474369,
+        0x474450, 0x474cf9, 0x4758bf, 0x4758e8, 0x475ae0, 0x475cd5, 0x475d10, 0x475d80,
+        0x475e70, 0x475eb0, 0x475ef0, 0x475f20, 0x475f91, 0x476010, 0x476050, 0x476122,
+        0x47617c, 0x4761e0, 0x476220, 0x476241, 0x476266, 0x4762b0, 0x4762cd, 0x476c5d,
+        0x477957, 0x477bb0, 0x477c72, 0x477f6f, 0x478668, 0x4788c3, 0x478ae9, 0x4791ba,
+        0x47950e, 0x47abe5, 0x47c191, 0x47c361, 0x47deb7, 0x4eddfe, 0x4f7194, 0x4fdc85,
+        0x562c9e, 0x599b2b, 0x59ab6f, 0x59f252, 0x59f449,
+    )),
+    ('20220300', '20240700', (
+        0x52a77f,
+    )),
+    ('28220300', '28240700', (
+        0x431c76, 0x431d14, 0x431de4, 0x431e6a, 0x431eee, 0x43204b, 0x47bf73, 0x4e1d59,
+        0x50c7bd, 0x529961, 0x52b91e, 0x52dd05, 0x561085,
+    )),
+    # ring bytes
+    ('58020000', 'b0040000', (
+        0x427388,
+    )),
+    # ring init
+    ('8bfe7529e81dbdfdff', '8dbecc080400eb2590', (
+        0x42735a,
+    )),
+    # stage allocation
+    ('40230700', '40830700', (
+        0x4093c9,
+    )),
+    # stream buffers
+    ('00460500', 'c0daffff', (
+        0x52fdeb,
+    )),
+    # stream stride
+    ('58020000', 'b0040000', (
+        0x52fe02,
+    )),
+    # update bodies
+    ('90aa0100', '20550300', (
+        0x52acf6,
+    )),
+)
+
+_ROUTINES = {
+    0x42a678: '8b8550560300',
+    0x42e8a7: '0fb75134668950f8',
+    0x42e930: '837e140074228b4e0885c9741b8b11668b520c66891083c00285c9740b8b49083bce740485c975e5',
+    0x42e99c: '0fb74f18894834',
+    0x45edff: '8d8fb84f0100',
+    0x45fbfe: '8d8fb84f0100',
+    0x47a310: 'bb960000003bc3',
+    0x4ff27d: 'c1e6068dbc061c3b0200',
+    0x5302fd: '8db0f6540000',
+    0x53041f: 'be96000000',
+}
+
+def get(pc,n):
+    raw=bytes.fromhex(_ROUTINES[pc])
+    if len(raw)!=n:raise ValueError('TC layout mismatch')
+    return raw
+
+def edits(base, data):
+    """Image changes and isolated data for a single fresh SM5 process."""
+    yield from bodies.body_edits(base)
+    yield from gear.edits()
+    yield from gear.matrices()
+    yield from draw.edits(base+0x2000)
+    yield from staging.edits(base+0x3800)
+    yield from hits.edits(base+0x10000,data)
+    yield from collision.edits(base+0x5000)
+    for before,after,locations in _FIELDS:
+        for a in locations:
+            yield a,bytes.fromhex(before),bytes.fromhex(after)
+    scratch=base+0x4000
+    buf=bytearray()
+    def jcc(at,cc,target):return bytes([15,cc])+word(target-at-6)
+    def detour(pc,n,ops):
+        at=scratch+len(buf)
+        b=ops(at,get(pc,n))
+        buf.extend(b+jump(at+len(b),pc+n))
+        return pc,get(pc,n),jump(pc,at)+bytes([0x90])*(n-5)
+    for at in (0x45edff,0x45fbfe):
+        yield detour(at,6,lambda a,o:b'\xbd'+word(EMPTY)+o)
+    yield detour(0x47a310,7,lambda a,o:b'\xbb'+word(EMPTY)+b'\x3d'+word(N))
+    # Never turn the exhausted-stream result 4 into a fifth descriptor.
+    yield detour(0x5302fd,6,lambda a,o:b'\x83\xf8\x04'+jcc(a+3,0x83,0x53049f)+o)
+    yield detour(0x53041f,5,lambda a,o:jump(a,0x53049f))
+    # The stock disk format has 150 rows. Leave the two on-disk row widths
+    # unchanged. Skip transient bodies above 149 at restore. Re-enqueue
+    # all remaining IDs, even in saves with no free lower slots.
+    yield detour(0x42a678,6,lambda a,o:bytes.fromhex('8d8d344f0300 e8')+word(0x4271b0-a-11)+
+               b'\x47\x81\xff'+word(N)+jcc(a+18,0x82,a)+b'\x31\xd2'+o)
+    yield detour(0x4ff27d,10,lambda a,o:b'\x81\xfe'+word(150)+jcc(a+6,0x83,0x4ff28e)+o)
+    # 150 in an old file always means no active leader.
+    yield detour(0x42e99c,7,lambda a,o:o[:4]+b'\x81\xf9'+word(150)+b'\x72\x05\xb9'+word(EMPTY)+o[4:])
+    # Convert to the stock representation when suspending. Drop only active
+    # links to extra actors. They will be streamed anew as ordinary reserve
+    # members of the original group when the stage is resumed.
+    yield detour(0x42e8a7,8,lambda a,o:o[:4]+b'\x81\xfa'+word(150)+b'\x72\x05\xba'+word(150)+o[4:])
+    yield detour(0x42e930,40,lambda a,o:bytes.fromhex('535789c3837e140074388b4e0885c9743139f1742d8b118b7a0c81ff96000000730f66893883c0028d7b3c39f87313eb0c8b7a1883ff1e73040fb37bf08b4908ebcb5f5b'))
+    yield scratch,None,bytes(buf)

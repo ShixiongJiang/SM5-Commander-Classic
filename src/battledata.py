@@ -63,8 +63,19 @@ class Game:
         found=findgame()
         if not found:raise RuntimeError('Waiting for SM5')
         self.win,self.pid=found
+        import actor_layout
+        if actor_layout.EXPANDED and self.pid!=actor_layout.SESSION_PID:
+            raise RuntimeError('Different SM5 session')
         self.h=opengame(0x410|(0x28 if writable else 0),False,self.pid)
         if not self.h:raise OSError('SM5 is not accessible')
+        # A separately started helper must not apply original offsets to
+        # the trial, even if launched again through a second shortcut.
+        expanded=(self.read(0x43de0c,4)==pack(0x31000) and
+                  self.read(0x43e1f8,4)==pack(0x31000))
+        if (actor_layout.EXPANDED!=expanded or
+                (expanded and self.read(actor_layout.CONTACT_DATA+actor_layout.SESSION_OFFSET,32)!=actor_layout.SESSION_TAG)):
+            self.release()
+            raise RuntimeError('Character layout no longer present')
         self.mod=(HERE/'YellowTurbans.command').read_bytes()
         self.parts=split(self.mod)
         self.events=unlist(self.parts[5])

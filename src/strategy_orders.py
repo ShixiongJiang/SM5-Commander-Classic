@@ -217,7 +217,103 @@ def blocked(c, state, i):
                 and _current(c.b, i, row.team, row.role))
 
 
+def traitor(c, side, target, state=None):
+    """A temporary attack target, without changing army, sight or ownership."""
+    if target in followers(c.b.scene) or target in c.hidden:
+        return
+    if state is not None:
+        if not c.token or state.get('token') != c.token:
+            return
+        row = _read(c, state).get(target)
+    else:
+        row = getattr(c,'controls',{}).get(target)
+    if (row and row.kind == '離間' and not row.confused and row.team == side
+            and row.start <= max(c.frame,c.b.frame) < row.end
+            and _current(c.b,target,side,row.role)):
+        return row
+
+
+COUNTER = '迎擊離間'
+
+
+def _same_effect(c, row, state=None):
+    active = traitor(c, row.team, row.target, state)
+    return bool(active and (active.role,active.start,active.end) == (row.target_role,row.start,row.end))
+
+
+@dataclass
+class Intercept:
+    """Keep a single paid attack tied to exactly one live 離間 interval."""
+    controller: object
+    unit: int
+    row: Control
+    command: list
+    leg: object
+
+    def valid(self, state, *, handoff=False):
+        c,i,row = self.controller,self.unit,self.row
+        human = _players(c.b)
+        if not (human is not None and i not in human and row.target not in human
+                and _same_effect(c,row,state) and _current(c.b,i,row.team,row.role)
+                and c.mass_enabled(row.team) and not c.story_block(i)
+                and not blocked(c,state,i)):
+            return False
+        if handoff:
+            # Refresh the pending waypoint in place so the point wallet
+            # and the bridge still refer to the same unissued job.
+            gates=getattr(c.sight,'gates',None)
+            if isinstance(c.b,Bridge):
+                from vision import read_gates
+                gates=read_gates(c.b.scene,c.b.read,c.b.roster-0x2b8)
+            cmd,leg=_command(c,i,row,gates)
+            if leg is None:return False
+            self.command[:]=cmd
+            self.leg=leg
+        return True
+
+    def __call__(self):
+        # Only an acknowledged order may retry for free.
+        c,i = self.controller,self.unit
+        if (i in c.manual and i not in c.stagger and _current(c.b,i,self.row.team,self.row.role)
+                and not any(job[0]==i for job in c.jobs)):
+            c.intercepts[i] = self.row
+            c.forced[i] = self.command,c.frame,c.b.units[i],self.leg
+
+
+def intercept(c,i,side,target,state):
+    active=traitor(c,side,target,state)
+    require(active and i!=target,'只有離間中的友軍可被迎擊')
+    row=Control(c.b.roles[i],side,active.end,COUNTER,start=active.start,
+                target=target,target_role=active.role)
+    gates=getattr(c.sight,'gates',None)
+    cmd,leg=_command(c,i,row,gates)
+    require(leg is not None,'無法接近離間中的部隊')
+    order=Intercept(c,i,row,cmd,leg)
+    require(order.valid(state),'離間已解除或目標已離場')
+    return order
+
+
+def _counter_sync(c):
+    for i,row in tuple(getattr(c,'intercepts',{}).items()):
+        # A new order always supersedes a counter even if the previous
+        # target is still affected. Never hold a replacement or a player.
+        available = (i in c.manual and i not in c.stagger and i not in c.plans
+                     and _current(c.b,i,row.team,row.role) and not c.story_block(i)
+                     and not any(job[0]==i for job in c.jobs))
+        if available and _same_effect(c,row) and c.mass_enabled(row.team):
+            continue
+        del c.intercepts[i]
+        last = c.forced.pop(i,None)
+        if available:
+            c.manual.discard(i)
+            c.states[i]='迎擊結束'
+            if last and last[0][3]!=5:
+                c.releasing[i]=row
+
+
 def _cancel(c, i, *, story=False):
+    if getattr(c,'intercepts',{}).pop(i,None):
+        c.forced.pop(i,None)
     from wall_assault import forget
     forget(c, i)
     if c.story:
@@ -363,6 +459,10 @@ def sync(c):
             _cancel(c, i)
             c.forced.pop(i, None)
             c.releasing.pop(i, None)
+        elif row.kind=='離間' and (old.target,old.target_role)!=(row.target,row.target_role):
+            # A new victim takes priority immediately, even within the
+            # refresh interval of the old approach.
+            c.forced.pop(i,None)
         c.states[i] = row.label
     discard_blocked(c)
 
@@ -380,7 +480,7 @@ def _command(c, i, row, gates):
     cmd, leg = _forced_order(c, i, row, gates)
     castle = getattr(c.b, 'fan_defense', None)
     if castle and (not castle.accepts(c.b, cmd)
-                   or row.kind == '挑釁' and not castle.permits(c.b, i, '敵將', row.target)
+                   or row.kind in ('挑釁',COUNTER) and not castle.permits(c.b, i, '敵將', row.target)
                    or row.kind in ('偽報','離間') and not castle.permits(c.b, i, '移動', row.point)):
         # Keep the control active. If the caster returns inside or the
         # flood resolves, the next check may resume the forced march.
@@ -407,10 +507,22 @@ def _forced_order(c, i, row, gates):
             if leg:
                 cmd = attack(i, row.target) if leg.attack else waypoint(i, *leg.point)
                 return cmd, leg
-    elif row.kind == '離間' and row.point and land(*row.point):
-        if (_current(b, row.target, row.team, row.target_role)
-                or row.target >= 60 and row.target-60 in bases_for(b, row.team)):
-            return waypoint(i, *row.point), None
+    elif row.kind in ('離間',COUNTER):
+        # SM5 rejects attack opcodes between friendly slots. Close using
+        # actual walkable legs. In reach, Betrayal settles both directions.
+        same = _current(b,row.target,row.team,row.target_role)
+        fort = row.target>=60 and row.target-60 in bases_for(b,row.team)
+        if row.kind==COUNTER:
+            goal = b.units[row.target] if same else None
+        else:
+            goal = centre(row.point) if (same or fort) and row.point and land(*row.point) else None
+        if goal:
+            leg=steer(b.scene,gates,bases_for(b,row.team),b.units[i],goal,
+                      False,0.,c.frame,c.forced.get(i))
+            if leg:
+                if row.kind==COUNTER and distance(b.units[i],goal)<.55:
+                    return hold(i,*validpoint(b.units[i])),leg
+                return waypoint(i,*leg.point),leg
     return hold(i, *validpoint(b.units[i])), None
 
 
@@ -424,7 +536,7 @@ def _due(c, i, cmd):
         return True
     if cmd[3] == 5:
         # A story dispatch can replace a hold even with no visible displacement.
-        return ((elapsed >= 2*FPS and not c.controls[i].confused)
+        return ((elapsed >= 2*FPS and i in c.controls and not c.controls[i].confused)
                 or elapsed >= FPS//2 and distance(origin, c.b.units[i]) > 1)
     if cmd != old:
         return elapsed >= FPS//2 or leg and tuple(old[9:11]) == tuple(map(int, c.b.units[i]))
@@ -443,7 +555,9 @@ def _due(c, i, cmd):
 def drive(c, latest):
     """One native order per acknowledgement. Initial control takes priority."""
     b = c.b
-    if not (c.controls or c.releasing) or b.pending or c.inflight or not c.frame:
+    _counter_sync(c)
+    counters=getattr(c,'intercepts',{})
+    if not (c.controls or c.releasing or counters) or b.pending or c.inflight or not c.frame:
         return
     human = _players(b)
     if human is None:
@@ -461,10 +575,10 @@ def drive(c, latest):
             continue
         cmd = list(row.mission) if row.mission else hold(i, *validpoint(b.units[i]))
         todo.append((1, 0, i, row, cmd, None))
-    for i, row in c.controls.items():
-        if i in human or not c.status:
+    for i, row in (*c.controls.items(), *counters.items()):
+        if i in human or not c.status or row.kind==COUNTER and row.target in human:
             continue
-        if row.kind in ('挑釁','偽報') and gates is None:
+        if row.kind in ('挑釁','偽報','離間',COUNTER) and gates is None:
             continue
         cmd, leg = _command(c, i, row, gates)
         if i not in c.forced:
@@ -480,6 +594,8 @@ def drive(c, latest):
         humans = _players(b)
         if humans is None or i in humans or not _current(b, i, row.team, row.role):
             return False
+        if row.kind==COUNTER and (c.story_block(i) or not release and row.target in humans):
+            return False
         if isinstance(b, Bridge):
             state = latest(b)
             if not c.token or state.get('token') != c.token:
@@ -487,19 +603,23 @@ def drive(c, latest):
             current = _read(c, state).get(i)
             if release and current and current.end > b.frame:
                 return False
-            if not release and current != row:
+            if not release and row.kind==COUNTER:
+                if current or row.target in humans or not _same_effect(c,row,state):
+                    return False
+            elif not release and current != row:
                 return False
         if release:
             if row.mission and c.story_control.recovery(b, i, force=True) != row.mission:
                 return False
             return i not in c.stagger and not any(job[0] == i for job in c.jobs)
         current_gates = gates
-        if isinstance(b, Bridge) and row.kind in ('挑釁','偽報'):
+        if isinstance(b, Bridge) and row.kind in ('挑釁','偽報','離間',COUNTER):
             from vision import read_gates
             current_gates = read_gates(b.scene, b.read, b.roster-0x2b8)
             if current_gates is None:
                 return False
-        return (c.controls.get(i) == row and row.start <= b.frame < row.end
+        active = counters if row.kind==COUNTER else c.controls
+        return (active.get(i) == row and row.start <= b.frame < row.end
                 and _command(c, i, row, current_gates)[0] == cmd)
 
     text = shortname(i) + (' 恢復劇情' if row.mission else ' 原地防守' if release else ' ' + row.label)

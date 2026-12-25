@@ -2,14 +2,18 @@
 Read the game's own target relationships. Only update data for occupied combat slots.
 Never reuse a cached address as an identity. No executable, instruction, or archive edits.
 """
+import actor_layout as slots_tc
 from battledata import *
 from factions import three_way, affiliations, field_rivalry
 from combat_rules import *
 from rest import Recovery,CEILING
 from supply_field import SupplyField
 from player_combat import PlayerCombat,passive_tactics,command_snapshot
+from renbu import Renbu
+from battle_scale import BattleScale
 from player_opportunities import Opportunities
 from charge_guard import ChargeGuard
+import contact_banks
 from field_orders import Postures
 from retreat_speed import RetreatSpeed
 from balance import Command,Reserves,is_general,normalized,troop_type,RANGED,same_deputy_model
@@ -30,7 +34,10 @@ from strategy_route import can_attack,downhill_step
 from vision import read_gates, FORTS_OFFSET, FORT_SIZE
 from base_recovery import BaseRecovery, contested_sites, retreat_owners
 from march_recovery import MarchRecovery
+from wall_departure import WallDeparture
 from contact_idle import ContactIdle, MAX_GAP as CONTACT_GAP
+from duel_ai import LocalCombat,hero_contacts
+from crowd_radius import CrowdRadius
 from skills import Skills,Tactics,SPECIAL,SKILL_TYPES
 from native_fire import Fire,SPECIAL_ACTION,available,active_specials
 from campaign import identify,EXTRA,role_key,squad_type,ROLES
@@ -57,13 +64,13 @@ def ptr(g,p):
 def battle(g):
     p=ptr(g,0x75d490)
     sim=ptr(g,0x75d544)
-    if p<0x1000000 or sim!=p+0x72340 or ptr(g,0x75d498)!=p-0x34fa0:return None
+    if p<0x1000000 or sim!=p+slots_tc.SIM or ptr(g,0x75d498)!=p-slots_tc.BEFORE:return None
     if ptr(g,0x75d494)!=0x7b5898 or ptr(g,0x7b5898+0x1f0)!=1:return None
     sc=identify(g,sim+0x54fe0)
     if sc is None:return None
     g.scene=sc
-    if g.read(p+0x35190,4)!=pack(150):return None
-    if g.read(sim+0x54f60,8)!=pack(sim+0x54600,150):return None
+    if g.read(p+0x35190,4)!=pack(slots_tc.COUNT):return None
+    if g.read(sim+0x54f60,8)!=pack(sim+slots_tc.QUEUES,slots_tc.COUNT):return None
     if ptr(g,0x75d53c)!=0x7680f0:return None
     a=ptr(g,0x75d51c)
     if a<0x1000000 or ptr(g,a+8)!=a+0x90 or g.read(a+0x90+0x46e48,4)!=struct.pack('<hh',0,600):return None
@@ -71,14 +78,14 @@ def battle(g):
     # One region often spans both tables. Reuse that exact extent only
     # within this check. Revalidate every time we acquire the battle.
     end=0
-    for loc,sz in sorted(((p,0x35200),(a,0x46f00))):
+    for loc,sz in sorted(((p,slots_tc.FIELD_RANGE),(a,slots_tc.BODY_RANGE))):
         if loc+sz<=end:continue
         r=Region()
         if (not query(g.h,loc,ct.byref(r),ct.sizeof(r)) or r.state!=0x1000 or
                 r.type!=0x20000 or r.protect!=4 or not r.base or r.base>loc):return None
         end=r.base+r.length
         if loc+sz>end:return None
-    return p,a+0x90+0x1410
+    return p,a+0x90+slots_tc.BODY
 
 # The stock NPC charge is motion 420. Its duration varies with the move
 # set and hit pauses. The AI can leave its charge state long before release.
@@ -94,7 +101,7 @@ def native_charges(p,ab,rows,groups):
         if (u(ab,pos+0x58)==MUSOU_WINDUP and is_general(q) and q.observed
                 and q.active&1 and q.actor==actor and q.key==row.key
                 and H.unpack_from(ab,pos+0x38)[0]==actor
-                and u(ab,pos+0x14c)==p+0x32200+44*actor):
+                and u(ab,pos+0x14c)==p+slots_tc.META+44*actor):
             charging.add(q.slot)
     return charging
 
@@ -159,15 +166,20 @@ class Field:
         self.g=g
         self.p,self.a=link
         self.clock=0x7680f0+32
-        self.ai=self.p-0x34fa0+0x2d00
+        self.ai=self.p-slots_tc.BEFORE+0x2d00
         self.last=None
         self.combat=Combat()
         self.player_combat=PlayerCombat()
+        self.renbu=Renbu()
+        self.battle_scale=None
         self.manual=Opportunities(self.player_combat)
         self.decisions={}
         self.horse_travel={}
         self.contact_idle=ContactIdle()
+        self.local_combat=LocalCombat()
+        self.crowd_radius=CrowdRadius()
         self.march_recovery=MarchRecovery()
+        self.wall_departure=WallDeparture()
         self.tempo_totals={'melee':0,'ranged':0,'braced':0,'recovered':0}
         self.confusion=Confusion()
         self.strategies=Stratagems()
@@ -229,22 +241,35 @@ class Field:
         self.disengaged={}
         self.ranges=[min(6000,max(1000,100*ptr(g,0x769008+i*384+16))) for i in range(30)]
     def good(self):
-        return (ptr(self.g,0x75d490)==self.p and ptr(self.g,0x75d51c)==self.a-0x14a0 and
-                self.g.read(self.p+0x72340+0x54fe0,92)==self.scene.raw[:92] and
+        return (ptr(self.g,0x75d490)==self.p and ptr(self.g,0x75d51c)==self.a-slots_tc.FIRST and
+                self.g.read(self.p+slots_tc.SIM+0x54fe0,92)==self.scene.raw[:92] and
                 ptr(self.g,0x7b5898+0x1f0)==1)
     def write(self,kind,slot,old,new):
         if old==new:return False
         if kind in ('charge_motion','charge_contact'):
             if (self.charge_guard.pending!=(kind,slot,old,new) or len(old)!=1 or len(new)!=1
                     or (old[0]^new[0]).bit_count()!=1
-                    or kind=='charge_motion' and old[0]^new[0]!=0x10):
+                    or kind=='charge_motion' and old[0]^new[0]!=0x10
+                    or kind=='charge_contact' and self.charge_guard.pending_swing is None):
                 raise ValueError('unverified windup contact')
+            if kind=='charge_contact' and not contact_banks.owns(
+                    self.g.read,self.charge_guard.pending_swing,slot,old[0]^new[0]):
+                return False
             addr=slot
+        elif kind=='renbu':
+            addr=self.renbu.address(self,slot,old,new)
+            if addr is None:return False
+        elif kind in ('combat_choice','combat_turn','combat_link'):
+            addr=self.local_combat.address(self,slot,old,new,turn=kind=='combat_turn',link=kind=='combat_link')
+            if addr is None:return False
         elif kind in ('idle_rethink','idle_candidate'):
             addr=self.contact_idle.address(self,slot,old,new,kind=='idle_candidate')
             if addr is None:return False
         elif kind=='march_waypoint':
             addr=self.march_recovery.address(self,slot,old,new)
+            if addr is None:return False
+        elif kind=='wall_region':
+            addr=self.wall_departure.address(self,slot,old,new)
             if addr is None:return False
         elif kind in ('horse_call','horse_retry'):
             addr=combat_horses.address(self,slot,old,new,kind=='horse_retry')
@@ -333,12 +358,12 @@ class Field:
                 raise ValueError('scripted spirit')
             addr=self.p+0x308+slot*248
         elif kind=='event_power':
-            if (not 1<=slot<150 or len(new)!=1 or len(old)!=1 or
+            if (not 1<=slot<slots_tc.COUNT or len(new)!=1 or len(old)!=1 or
                     sorted((new[0],old[0])) not in ([0,1],[0,2],[0,3])):
                 raise ValueError('scripted officer power')
             addr=self.a+728*slot+252
         elif kind=='run':
-            if not (1<=slot<150 and len(old)==len(new)==4 and
+            if not (1<=slot<slots_tc.COUNT and len(old)==len(new)==4 and
                     self.march.valid_run(slot,old,new)):raise ValueError('retreat run')
             addr=self.a+728*slot+312
         elif kind=='stride':
@@ -350,16 +375,16 @@ class Field:
                 raise ValueError('retreat distance')
             addr=self.p+0x5020+616*slot
         elif kind=='vitality':
-            if not 1<=slot<150 or len(new)!=12:raise ValueError('HP')
+            if not 1<=slot<slots_tc.COUNT or len(new)!=12:raise ValueError('HP')
             addr=self.a+slot*728+256
         elif kind=='protection':
-            if not 1<=slot<150 or len(new)!=1 or old[0]^new[0]!=2:raise ValueError('actor protection')
-            addr=self.p+0x32200+slot*44+40
+            if not 1<=slot<slots_tc.COUNT or len(new)!=1 or old[0]^new[0]!=2:raise ValueError('actor protection')
+            addr=self.p+slots_tc.META+slot*44+40
         elif kind=='commander':
             if slot not in self.scene.bosses or len(new)!=1 or old[0]^new[0]!=64:raise ValueError('protection')
             addr=self.p+0x2b8+slot*248+68
         elif kind in ('power','health'):
-            if not 1<=slot<150 or len(new)!=8:raise ValueError('actor')
+            if not 1<=slot<slots_tc.COUNT or len(new)!=8:raise ValueError('actor')
             addr=self.a+slot*728+(304 if kind=='power' else 260)
         else:
             if not 1<=slot<300:raise ValueError('group')
@@ -579,7 +604,8 @@ class Field:
             ignored.update(dict.fromkeys(self.concealed,3))
             for i,row in controls.items():
                 ignored.pop(i,None)
-                if row['kind'] in ('偽報','離間'):ignored[i]=1
+                if row['kind']=='偽報' or (row['kind']=='離間' and i not in getattr(cmd,'discord_engaged',())):
+                    ignored[i]=1
                 elif i in getattr(cmd,'chasing',()):
                     # Keep incoming hits enabled. Release the bit when the
                     # caster is close enough to resume native attacks.
@@ -618,7 +644,7 @@ class Field:
             for i in retreat.keys()|controls.keys():
                 if (i not in leaders or i==other_player or i in cmd.retreat_preparing
                         or i in arrivals or i in cmd.confusion or i in self.concealed
-                        or i in controls and (controls[i]['kind'] not in ('挑釁','偽報') or i not in ignored)):
+                        or i in controls and (controls[i]['kind'] not in ('挑釁','偽報','離間') or i not in ignored)):
                     continue
                 leg=downhill_waypoint(self.scene,self.g.read(root+i*144,144),leaders[i],gates,cmd.tactics.ownership)
                 if leg:
@@ -690,7 +716,7 @@ class Field:
         for q in groups.values():
             held=cmd.locked(q) or q.owner in cmd.retreat_preparing
             forced=controls.get(q.owner)
-            if not held and not forced and q.owner not in ignored:continue
+            if not held and not forced and q.owner not in ignored and q.slot not in getattr(cmd,'discord_targets',{}):continue
             if not (2<=q.owner<36 or q.owner in self.scene.extra or 60<=q.owner<80 or q.aux_guard):continue
             i=q.owner
             r=root+144*i
@@ -726,7 +752,7 @@ class Field:
                         elif (not held and self.g.read(a+32,12)==body[32:44]
                               and self.g.read(a+120,36)==body[120:156]
                               and change(a+152,body[152:153],bytes([body[152]|8]))):
-                            if not q.active and q.actor==150:
+                            if not q.active and q.actor==slots_tc.EMPTY:
                                 self.march.points[q.slot]=(identity,frame,(q.x,q.z))
             if not held:continue
             # Short self-expiring delays leave the native withdrawal destination
@@ -741,9 +767,9 @@ class Field:
         if not (cmd.confusion or self.concealed or cmd.retreat_preparing):return
         # The actor scheduler uses its own input buffer and countdown. Iterate
         # all rendered soldiers even when an actor has no usable stat record.
-        actors=self.g.read(root+0xfb40,150*144)
-        if not actors or len(actors)!=150*144:return
-        for slot in range(1,150):
+        actors=self.g.read(root+slots_tc.AI,slots_tc.COUNT*144)
+        if not actors or len(actors)!=slots_tc.COUNT*144:return
+        for slot in range(1,slots_tc.COUNT):
             off=slot*144
             flags=u(actors,off+128)
             if not flags&1 or flags&(1<<27) or u(actors,off+56)!=slot:continue
@@ -751,8 +777,8 @@ class Field:
             if ref<0 or ref%176:continue
             q=groups.get(ref//176)
             if not q or not q.active or not (cmd.locked(q) or q.owner in cmd.retreat_preparing):continue
-            a=root+0xfb40+off
-            who=self.g.read(self.p+0x32200+slot*44+12,16)
+            a=root+slots_tc.AI+off
+            who=self.g.read(self.p+slots_tc.META+slot*44+12,16)
             if (not who or u(who,0)!=slot or u(who,8)!=q.slot or u(who,12)>=q.full or
                     not q.active&(1<<u(who,12)) or self.g.read(a+56,8)!=actors[off+56:off+64]):continue
             frames=delay_for(q)
@@ -767,18 +793,24 @@ class Field:
         root=self.ai-0x2d00
         if not self.good() or ptr(self.g,0x75d498)!=root:return
         standard_player=self.g.read(0x7b5898+0x98,8)==pack(0,0)
-        if not standard_player and getattr(self,'target_priority',None) is None:return
+        special_contacts=bool(getattr(cmd,'discord_targets',None) or getattr(self.contact_idle,'discord_locks',None)
+                              or getattr(cmd,'wall_defenders',None))
+        if (not standard_player and not special_contacts
+                and getattr(self,'target_priority',None) is None
+                and getattr(self,'combat_observer',None) is None):return
         # Damage and orders can take a frame or two to resolve in crowds.
         # Timestamp the actual NPC snapshot, retaining the same-frame
         # identity, motion, action and target rechecks before any change.
         decision_frame=ptr(self.g,self.clock) if self.war and ab is not None and gates is not None else None
-        actors=self.g.read(root+0xfb40,150*144)
-        if not actors or len(actors)!=150*144:return
+        actors=self.g.read(root+slots_tc.AI,slots_tc.COUNT*144)
+        if not actors or len(actors)!=slots_tc.COUNT*144:return
         if not standard_player:
-            # Only the validated opponent selector supports a replaced native
-            # officer slot. Keep all unrelated cadence and horse checks intact.
+            # A replacement officer remains outside the native actor pool.
+            # Officers can switch between NPCs in every player mode. Only
+            # the NPC targeting mode offers P1 as a replacement candidate.
             if decision_frame is not None and 0<=decision_frame-frame<=CONTACT_GAP:
                 self.contact_idle.step(self,decision_frame,groups,cmd,rows,actors,ab,gates,player_only=True)
+                self.local_combat.step(self,decision_frame,groups,cmd,rows,actors,ab,gates)
             return
         links=self.combat.front[1]
         for slot,row,k,ident,_ in rows:
@@ -828,7 +860,7 @@ class Field:
                 event='ranged' if troop_type(role) in RANGED else 'melee'
             self.decisions[slot]=(key,frame,delay,credit)
             if new==delay:continue
-            addr=root+0xfb40+off
+            addr=root+slots_tc.AI+off
             if (not self.actor_ok(slot,q,ident) or self.g.read(addr+56,8)!=ref or
                 ptr(self.g,addr+128)!=flags or ptr(self.g,addr+116)!=delay):continue
             written=Z()
@@ -838,6 +870,7 @@ class Field:
                 self.decisions[slot]=(key,frame,new,min(0.,carry) if boost<0 else max(0.,carry))
         if decision_frame is not None and 0<=decision_frame-frame<=CONTACT_GAP:
             self.contact_idle.step(self,decision_frame,groups,cmd,rows,actors,ab,gates)
+            self.local_combat.step(self,decision_frame,groups,cmd,rows,actors,ab,gates)
     def collect(self,sg,tg,*,march=False,only=None,ranged=None,neutral=None):
         groups={}
         for j in (range(1,300) if only is None else only):
@@ -886,8 +919,8 @@ class Field:
             prior=self.named_stats.get(q.role,prior)
         return prior
     def actor_rows(self,sg,ab,groups):
-        for slot in range(1,150):
-            off=0x32200+44*slot
+        for slot in range(1,slots_tc.COUNT):
+            off=slots_tc.META+44*slot
             index,side,j,k,role,grade=struct.unpack_from('<6I',sg,off+12)
             q=groups.get(j)
             if index!=slot or not q or q.team!=side and not(side==2 and q.team==1) or k>=q.full or not q.active&(1<<k) or sg[off+40]&1:continue
@@ -908,11 +941,11 @@ class Field:
             yield slot,q,k,ident,ab[pos+304:pos+312]
     def actor_ok(self,slot,q,ident):
         j,k,role,owner,unit,side,model,mx=ident
-        return (self.g.read(self.p+0x32200+44*slot+12,20)==pack(slot,side,j,k,role)
+        return (self.g.read(self.p+slots_tc.META+44*slot+12,20)==pack(slot,side,j,k,role)
             and self.g.read(self.a+728*slot,8)==pack(0x71f8a4)+model
             and self.g.read(self.a+728*slot+256,4)==F.pack(mx)
             and ptr(self.g,self.p+0x5020+616*j+20)&(1<<k)
-            and not ptr(self.g,self.p+0x32200+44*slot+40)&1)
+            and not ptr(self.g,self.p+slots_tc.META+44*slot+40)&1)
     def officer_ok(self,q):
         addr=self.p+0x5020+616*q.slot
         return (self.g.read(addr+24,8)==pack(q.slot,q.sub) and ptr(self.g,addr+48)==self.scene.models.get(q.role,q.role)
@@ -939,7 +972,7 @@ class Field:
             if self.write('health',slot,prior,PAIR.pack(new,new)):
                 self.changes[1]+=1
                 return new*1000./mx
-        elif q.actor==150 and 0<q.hp<=CEILING:
+        elif q.actor==slots_tc.EMPTY and 0<q.hp<=CEILING:
             if not transfer and target>q.hp and target>self.recovery.heal_cap(q):return
             expected=sg[gp-self.p+16:gp-self.p+72]
             if settled is not None:expected=expected[:40]+settled+expected[44:]
@@ -978,7 +1011,7 @@ class Field:
                 old=settled.get(q.slot,ab[pos:pos+8])
                 return self.actor_ok(slot,q,ident) and self.g.read(self.a+pos,8)==old
             gp=self.p+0x5020+616*q.slot
-            return q.actor==150 and self.g.read(gp+56,4)==U.pack(int(hp))
+            return q.actor==slots_tc.EMPTY and self.g.read(gp+56,4)==U.pack(int(hp))
         for t in self.combat.transfers:
             chief,guard=cmd.groups[t.leader],cmd.groups[t.guard]
             before=t.leader_hp+moved.get(t.leader,0.)
@@ -1023,12 +1056,19 @@ class Field:
         record=(q.role,raw,actual)
         self.leader_stats[q.team,q.owner,q.slot,q.sub]=record
         if is_general(q):self.named_stats[q.role]=record
-    def stream_health(self,slot,q,ident,current,life,mods):
+    def combat_base(self,q,model,mods,officer):
+        # Logical stats and the physical slot's unscaled values serve different
+        # purposes. Keep the latter intact for camera changes and restoration.
+        profile=self.battle_scale.base(q.role if officer else model,officer) if self.battle_scale else None
+        if profile is None and officer and model in self.core:
+            mods=normalized(mods,*self.core[model])
+        return mods,profile
+    def stream_health(self,slot,q,ident,current,life,mods,profile):
         # The group HP mirror truncates fractions. Scale the live and trailing
         # bars independently, never copy a previous actor's HP into a new one.
         mx=ident[-1]
         base,original=self.unscaled(q,mx,current)
-        maximum=F.unpack(F.pack(base*mods.durability))[0]
+        maximum=F.unpack(F.pack((profile.hp if profile else base)*mods.durability))[0]
         if maximum==mx or not 1<=maximum<=20000:return
         for attempt in range(2):
             if not life or len(life)!=12:return
@@ -1059,9 +1099,9 @@ class Field:
             q=groups[row.slot]
             if q.actor!=slot or q.observed is None or not is_officer(q):continue
             mods=cmd.actor(q,0,self.scene.aliases.get(ident[2],ident[2]))
-            if ident[2] in self.core:mods=normalized(mods,*self.core[ident[2]])
+            mods,profile=self.combat_base(q,ident[2],mods,True)
             pos=728*slot+256
-            after=self.stream_health(slot,q,ident,power,ab[pos:pos+12],mods)
+            after=self.stream_health(slot,q,ident,power,ab[pos:pos+12],mods,profile)
             if not after:continue
             if isinstance(ab,bytes):ab=bytearray(ab)
             ab[pos:pos+12]=after
@@ -1078,13 +1118,13 @@ class Field:
         cmd,morale=self.stream_context
         now=ptr(self.g,self.clock)
         if not 0<now-self.last<=30:return
-        table=self.g.read(self.p+0x32200,44*150)
-        if not table or len(table)!=44*150:return
+        table=self.g.read(self.p+slots_tc.META,44*slots_tc.COUNT)
+        if not table or len(table)!=44*slots_tc.COUNT:return
         # SM5 can reinitialize a body without changing its slot or header.
-        ab=self.g.read(self.a,728*150)
-        if not ab or len(ab)!=728*150:return
+        ab=self.g.read(self.a,728*slots_tc.COUNT)
+        if not ab or len(ab)!=728*slots_tc.COUNT:return
         changed=set()
-        for slot in range(1,150):
+        for slot in range(1,slots_tc.COUNT):
             pos=44*slot
             if u(table,pos+12)!=slot or u(table,pos+24) or table[pos+40]&1:continue
             j=u(table,pos+20)
@@ -1096,7 +1136,7 @@ class Field:
                 if (F.unpack_from(ab,body+256)[0],*PAIR.unpack_from(ab,body+304))==prior[2]:continue
             changed.add(j)
         if not changed or not self.good():return
-        sg=self.g.read(self.p,0x35200)
+        sg=self.g.read(self.p,slots_tc.FIELD_RANGE)
         tg=self.g.read(self.ai,52800)
         if not sg or not tg:return
         groups=self.collect(sg,tg,only=changed)
@@ -1105,14 +1145,15 @@ class Field:
             prior=cmd.groups[q.slot]
             if (prior.team,prior.key,prior.sub)!=(q.team,q.key,q.sub):continue
             mods=cmd.actor(prior,0,self.scene.aliases.get(ident[2],ident[2]))
-            if ident[2] in self.core:mods=normalized(mods,*self.core[ident[2]])
+            mods,profile=self.combat_base(q,ident[2],mods,True)
             pos=728*slot+256
             base,original=self.unscaled(q,ident[-1],current)
-            after=self.stream_health(slot,q,ident,current,ab[pos:pos+12],mods)
-            maximum=F.unpack(F.pack(base*mods.durability))[0]
+            after=self.stream_health(slot,q,ident,current,ab[pos:pos+12],mods,profile)
+            maximum=F.unpack(F.pack((profile.hp if profile else base)*mods.durability))[0]
             if not after and maximum!=ident[-1]:continue
             ident=(*ident[:-1],maximum)
-            updated=PAIR.pack(*actor_power(cmd,prior,mods,ident[2],True,PAIR.unpack(original),morale))
+            power=profile[1:] if profile else PAIR.unpack(original)
+            updated=PAIR.pack(*actor_power(cmd,prior,mods,q.role,True,power,morale))
             if q.target!=prior.target and PAIR.unpack(updated)[0]<=1.:continue
             if (not self.good() or not self.officer_ok(q) or not self.actor_ok(slot,q,ident)
                     or ptr(self.g,self.p+0x5020+616*q.slot+52)!=slot):continue
@@ -1131,15 +1172,25 @@ class Field:
         # stay stable. Generic units may repeat, so scope those to the squad.
         if is_general(q):return ('named',q.role,k,role)
         return (q.team,q.owner,q.slot,q.role,k,role)
+    def combat_seat(self):
+        """Validate P1's proxy before opening any other officer's skill."""
+        binding=self.g.read(0x7b5898+0x98,8)
+        if binding==pack(0,0):return (0,0)
+        observer=getattr(self,'combat_observer',None)
+        if not observer or not binding or len(binding)!=8:return
+        pair=u(binding,0),u(binding,4)
+        if observer.valid(pair):return pair
     def native_fire(self,frame,sg,ab,groups,cmd,rows):
         root=self.ai-0x2d00
+        seat=self.combat_seat()
         if (ptr(self.g,0x75d498)!=root or ptr(self.g,0x7680f0)&2
-                or self.g.read(0x7b5898+0x98,8)!=pack(0,0)):return sg,ab
+                or seat is None):return sg,ab
         def press(addr,ai,slot,rec,body):
             # Revalidate identity, loadout, idle command and scene immediately
             # before requesting the stock NPC preparation sequence.
             if (not self.good() or ptr(self.g,0x75d498)!=root
-                    or not 1<=slot<150 or addr!=root+0xfb40+144*slot
+                    or not 1<=slot<slots_tc.COUNT or addr!=root+slots_tc.AI+144*slot
+                    or u(sg,rec+20)==seat[1] or self.g.read(0x7b5898+0x98,8)!=pack(*seat)
                     or self.g.read(self.p+rec+12,24)!=sg[rec+12:rec+36]
                     or self.g.read(self.a+body+0x14c,16)!=ab[body+0x14c:body+0x15c]
                     or self.g.read(self.a+body+0xe0,4)!=pack(0)
@@ -1181,8 +1232,10 @@ class Field:
         # The stock AI tests the formation's permission before choosing its
         # own action. Keep it spent until the same roll as Commander's skill.
         # Never write the player's gauge, scenario events, or skill effects.
-        if ptr(self.g,0x7680f0)&2 or self.g.read(0x7b5898+0x98,8)!=pack(0,0):return
+        seat=self.combat_seat()
+        if ptr(self.g,0x7680f0)&2 or seat is None:return
         for i,q in leaders.items():
+            if i==seat[0] or q.slot==seat[1]:continue
             entry=self.scene.roster.get(i)
             if not entry or not 2<=i<60 or not is_general(q) or q.sub or entry[1]!=q.team:continue
             key=self.scene.models.get(q.role,q.role)
@@ -1219,7 +1272,7 @@ class Field:
                 ==getattr(self.scene,'custom',{}).get(q.role,{}).get('skill')))
             eligible=bool(not restore and row and row['owner']==i and row.get('skill')!='火計' and cast and cast.engaged
                 and cast.phase==SPECIAL and frame<cast.end and cast.special>0 and not cast.remote
-                and q.observed is not None and q.active&1 and 1<=q.actor<150
+                and q.observed is not None and q.active&1 and 1<=q.actor<slots_tc.COUNT
                 and not cmd.locked(q) and i not in cmd.withdrawing and matched)
             if restore:
                 if state['last']!=value:continue
@@ -1227,7 +1280,8 @@ class Field:
             else:
                 target=1 if eligible and (state['open'] or cast.native_roll<cast.special) else 2
             if value!=target:
-                if (not self.good() or self.g.read(self.p+o+32,24)!=sg[o+32:o+56]
+                if (not self.good() or self.g.read(0x7b5898+0x98,8)!=pack(*seat)
+                    or self.g.read(self.p+o+32,24)!=sg[o+32:o+56]
                     or self.g.read(self.p+o+208,12)!=sg[o+208:o+220] or not self.officer_ok(q)
                     or not self.write('ai_special',i,pack(value),pack(target))):continue
             if restore:continue
@@ -1268,6 +1322,7 @@ class Field:
         return sg
 
     def tick(self,apply=False,restore=False):
+        if restore:self.crowd_radius.restore(self)
         frame=ptr(self.g,self.clock)
         if frame==self.last and not restore:return None
         self.stream_context=None
@@ -1276,6 +1331,8 @@ class Field:
             self.contact_events=0
             self.combat=Combat()
             self.player_combat=PlayerCombat()
+            self.renbu=Renbu()
+            self.battle_scale=None
             self.manual=Opportunities(self.player_combat)
             self.confusion=Confusion()
             self.strategies=Stratagems()
@@ -1321,15 +1378,18 @@ class Field:
             self.decisions.clear()
             self.horse_travel.clear()
             self.contact_idle.clear()
+            self.local_combat=LocalCombat()
             self.march_recovery.clear()
+            self.wall_departure.clear()
             self.tempo_totals=dict.fromkeys(self.tempo_totals,0)
         self.last=frame
-        sg=self.g.read(self.p,0x35200)
+        sg=self.g.read(self.p,slots_tc.FIELD_RANGE)
         tg=self.g.read(self.ai,52800)
-        ab=self.g.read(self.a,728*150)
+        ab=self.g.read(self.a,728*slots_tc.COUNT)
         if not sg or not tg or not ab or not self.good():return None
         morale=(u(sg,92),u(sg,312))
         if max(morale)>2000 or not 0<frame<=ptr(self.g,self.clock+4):return None
+        if apply and not restore and self.war:self.crowd_radius.step(self,frame,sg)
         if apply and not restore and not self.opening_checked:
             sg=self.opening_spirit(sg,frame)
             sg=self.start_values(sg,frame)
@@ -1346,6 +1406,8 @@ class Field:
         self.affiliations=affiliations(self.scene,sg) if three_way(self.scene) else {}
         neutral={} if self.affiliations else None
         groups=self.collect(sg,tg,ranged=ranged,neutral=neutral)
+        if apply and not restore and self.battle_scale is None:
+            self.battle_scale=BattleScale.read(self.g,self.p)
         player=self.player_combat.sample(self,sg,tg,groups) if apply and not restore else None
         if player is None:self.manual.reset_contact()
         self.supply.exclude(sg,groups)
@@ -1395,6 +1457,12 @@ class Field:
                 q=replace(q,hp=max(1,round(observed)))
             if is_officer(q):
                 groups[q.slot]=replace(q,observed=observed)
+        if apply:
+            # Include independently aligned yellow officers without making
+            # neutral formations combat targets or changing their AI.
+            self.renbu.step(self,frame,ab,
+                rows+list(self.actor_rows(sg,ab,neutral)) if neutral else rows,
+                {**groups,**neutral} if neutral else groups,player,restore)
         converted={}
         if apply:
             boosts=self.scenario_power(sg,ab,groups,rows,restore)
@@ -1542,7 +1610,11 @@ class Field:
                     row=controls.get(q.owner)
                     if not row or row['kind']=='止步':continue
                     other=groups.get(q.target)
-                    if row['kind']=='離間' and other and other.team==q.team:native_hits.add(slot)
+                    # A cached target is not a paid hit. A real opposing army
+                    # in the same native bucket still owns its combat.
+                    if (row['kind']=='離間' and other and other.team==q.team and rivals
+                            and self.affiliations.get(q.owner)!=self.affiliations.get(other.owner)):
+                        native_hits.add(slot)
                     dest=taunt_targets.get(slot,-1)
                     if q.target==dest:continue
                     changed=True
@@ -1595,10 +1667,13 @@ class Field:
             cmd.preparing=self.postures.preparing
             cmd.tower_targets=self.postures.tower_targets
             cmd.affiliations=self.affiliations
+            melee_snapshot(cmd,rows,ab,contact_gates)
             self.war.update(frame,cmd,leaders,gates,self.confusion,inactive)
             self.base_recovery.step(self,frame,forts,ownership,self.postures.report,
                 inactive|effects.keys()|self.confusion.struck|self.postures.passing.keys(),patrols,
                 contested_sites(tactics,self.confusion.downhill))
+        if not restore and not hasattr(cmd,'melee_bodies'):
+            melee_snapshot(cmd,rows,ab,contact_gates)
         if not restore and self.scene.index==208:
             cmd.opening_defense=opening_defense(self,frame,groups,ownership)
         cmd.controls=controls
@@ -1610,6 +1685,26 @@ class Field:
         cmd.chasing=chasing_now
         cmd.no_attack=chasing_now|{i for i,row in controls.items() if row['kind'] in ('偽報','離間')}
         cmd.rooted={i for i,row in controls.items() if row['kind']=='止步'}
+        betrayed={i:r['target'] for i,r in controls.items() if r['kind']=='離間'}
+        cmd.discord_targets={}
+        if betrayed and contact_gates is not None:
+            cmd.discord_targets=self.betrayal.plan(groups,cmd,self.skills,contact_gates,betrayed,
+                                                     players=players,native_hits=native_hits)
+            cmd.discord_engaged={groups[j].owner for j in cmd.discord_targets}
+            # Each squad gets one opponent. Do not simultaneously contribute
+            # its old attack to enemy frontage while fighting its own side.
+            for j in cmd.discord_targets:
+                q=groups[j]
+                if q.target<0:continue
+                groups[j]=replace(q,target=-1)
+                if not q.sub and q.owner in leaders:leaders[q.owner]=groups[j]
+        if apply and not restore:
+            if getattr(self,'native_discord',None):
+                self.native_discord.step(self,frame,groups,cmd,players)
+            from wall_defense import defending
+            cmd.wall_defenders=defending(self,groups,cmd,players)
+        else:
+            cmd.wall_defenders={}
         if apply:
             self.supply.exclude(sg,moving)
             self.march.apply(self,frame,sg,tg,ab,moving,retreating,surge,cmd,restore)
@@ -1634,19 +1729,25 @@ class Field:
             if guard_castle or controls or cliffs or returning or releases or self.supply.descending or effects or withdrawing or self.disengaged or self.withdrawals or self.concealed or self.postures.passing or (HERE/'retreat.json').is_file():
                 self.orders_ai(frame,groups,leaders,tg,cmd,restore,cliffs,None if restore else gates,returning,releases)
             if self.war and not restore:
-                self.march_recovery.step(self,frame,sg,tg,groups,leaders,ownership,gates,
-                    paused|effects.keys()|controls.keys()|self.postures.passing.keys()|
-                    self.confusion.struck|returning.keys()|releases.keys())
-            else:self.march_recovery.clear()
+                blocked_march=(paused|effects.keys()|controls.keys()|self.postures.passing.keys()|
+                               self.confusion.struck|returning.keys()|releases.keys())
+                self.wall_departure.step(self,frame,sg,tg,groups,leaders,ownership,gates,blocked_march)
+                self.march_recovery.step(self,frame,sg,tg,groups,leaders,ownership,gates,blocked_march)
+            else:
+                self.wall_departure.clear()
+                self.march_recovery.clear()
         if not restore:
             charging=native_charges(self.p,ab,rows,groups)
+            if apply and self.war and player is not None:
+                cmd.hero_contacts=hero_contacts(self,cmd,rows,ab,contact_gates)
             self.skills.step(frame,groups,cmd,tactics,self.confusion.token,withdrawing,gates,
                              native_charge=charging)
             if apply and self.war:
                 self.traps.effects.step(frame,groups,cmd,tactics,gates,self.skills)
                 self.flames.step(self,self.traps.effects.report)
-            betrayed={i:r['target'] for i,r in controls.items() if r['kind']=='離間' and r['target']>=0}
-            self.betrayal.step(frame,groups,cmd,self.skills,gates,morale,betrayed,native_hits=native_hits)
+                if getattr(self,'rock_view',None):self.rock_view.step(self,frame,ab)
+            self.betrayal.step(frame,groups,cmd,self.skills,contact_gates,morale,betrayed,
+                               native_hits=native_hits,planned=cmd.discord_targets)
             self.confusion.mark_plans(self.skills.report,frame)
         if apply:
             if restore:self.charge_guard.clear(self)
@@ -1665,6 +1766,7 @@ class Field:
         # 1000 / max HP, including its freshly rescaled camera entry.
         cmd.visible_max_hp={q.slot:ident[-1] for slot,q,k,ident,_ in rows
                             if not k and q.actor==slot and is_officer(q)}
+        if self.battle_scale:cmd.hp_scale=self.battle_scale.factor
         if apply and not restore:self.player_combat.exchange.sample(self,cmd,rows,ab,frame,morale)
         desired={} if restore else self.combat.step(frame,groups,morale,cmd,self.scene.bosses,self.skills,defer_shares=True)
         if apply and not restore:
@@ -1717,8 +1819,6 @@ class Field:
             touched.add(slot)
             key=ident[:-1]
             mods=cmd.actor(q,k,self.scene.aliases.get(ident[2],ident[2]) if k==0 else ident[2])
-            if k==0 and is_officer(q) and ident[2] in self.core:
-                mods=normalized(mods,*self.core[ident[2]])
             old=self.adjusted.get(slot)
             original=old[1] if old and old[0][:-1]==key and current==old[2] else current
             pos=slot*728+256
@@ -1740,9 +1840,12 @@ class Field:
                         if value==modified[i]:native[i]=raw[i]
                     base,original=native[0],PAIR.pack(*native[1:])
             updated=original
+            newmx=base
             if not restore:
-                updated=PAIR.pack(*actor_power(cmd,q,mods,ident[2],officer,PAIR.unpack(original),morale))
-            newmx=F.unpack(F.pack(base if restore else base*mods.durability))[0]
+                mods,profile=self.combat_base(q,ident[2],mods,officer)
+                power=profile[1:] if profile else PAIR.unpack(original)
+                updated=PAIR.pack(*actor_power(cmd,q,mods,q.role if officer else ident[2],officer,power,morale,member=k))
+                newmx=F.unpack(F.pack((profile.hp if profile else base)*mods.durability))[0]
             resize=mx!=newmx and 0<newmx<=20000 and 0<=bar<=mx*1.1
             actual_mx,actual_power=mx,current
             repair=officer and hp<1. and 0<=bar<=mx*1.1
@@ -1833,7 +1936,7 @@ class Field:
             flags=[('boss',boss.slot,0x5020+616*boss.slot+80,8)]
             if final:flags.append(('commander',owner,0x2b8+owner*248+68,64))
             if boss.slot in live and self.actor_ok(live[boss.slot][0],boss,live[boss.slot][1]):
-                flags.append(('protection',boss.actor,0x32200+boss.actor*44+40,2))
+                flags.append(('protection',boss.actor,slots_tc.META+boss.actor*44+40,2))
             for kind,n,offset,mask in flags:
                 # A named officer can be promoted to a different owner during
                 # a charge. The native flag belongs to the matching record.
@@ -1861,7 +1964,7 @@ class Field:
         for key in tuple(pending):
             role,team,kind,n=key
             if not apply or kind!='protection' or not self.owns_flag(key,sg):continue
-            off=0x32200+44*n
+            off=slots_tc.META+44*n
             j=u(sg,off+20)
             if not restore and j in self.skills.shield and j in live and live[j][0]==n:continue
             old=sg[off+40]
@@ -1919,7 +2022,7 @@ class Field:
                 if q.slot in self.combat.fire_intercepts:cmd.tactics.reaction(q,'nerves',True)
                 corrected[q.slot]=replace(q,observed=new*1000./mx)
                 settled[q.slot]=pair
-            elif q.actor==150 and 0<q.hp<=1000 and 0<target<=1000 and q.hp!=target and (blocked or min(q.hp,target)>10):
+            elif q.actor==slots_tc.EMPTY and 0<q.hp<=1000 and 0<target<=1000 and q.hp!=target and (blocked or min(q.hp,target)>10):
                 gp=self.p+0x5020+616*q.slot
                 if (self.g.read(gp+16,56)==sg[gp-self.p+16:gp-self.p+72] and
                         self.write('leader',q.slot,U.pack(q.hp),U.pack(int(target)))):
@@ -1986,6 +2089,8 @@ class Field:
             local=cmd.nearby[q.slot]
             nearby[owner]=(q.role,local.allies,local.enemies,round(100*(local.attack-1.),2))
         self.seen=dict(frame=frame,nearby=nearby,charisma=cmd.sources,recovery=self.recovery.report,morale=morale,active=totals,writes=self.changes,officers=detail,scenario=self.scene.index,bases={str(k):v for k,v in cmd.base.items()},garrison=cmd.garrison)
+        if apply and not restore:self.seen['renbu']=self.renbu.report
+        if self.battle_scale:self.seen['stat_scale']=self.battle_scale.settings
         if player is not None and self.player_combat.report:
             self.seen['player']=dict(self.player_combat.report,engaged=player.slot in cmd.battle.engaged)
             self.seen['player_manual']=self.manual.report
@@ -1996,6 +2101,8 @@ class Field:
             self.seen['fighting_bases']=sorted(self.confusion.downhill.fighting)
             self.seen['retreat_owners']=retreat_owners(self.scene,forts)
             if self.contact_idle.report:self.seen['officer_retries']=self.contact_idle.report
+            if self.local_combat.stats:self.seen['combat_ai']=self.local_combat.report()
+            self.seen['crowd_radius']=self.crowd_radius.report.copy()
             self.seen['postures']=self.postures.report
             self.seen['advisers']=self.adviser_clock.report
             self.seen.update(trap_eligibility=self.traps.options,trap_preparations=self.traps.report(),
@@ -2011,6 +2118,8 @@ class Field:
                          stratagems=self.strategies.report(),stratagem_notice=self.strategies.notice,
                          stratagem_notices=self.strategies.notices,
                          betrayal=[vars(hit) for hit in self.betrayal.strikes],
+                         discord_targets=cmd.discord_targets,
+                         wall_posts=getattr(cmd,'wall_posts',{}),
                          recognition=self.confusion.recognition,surprise=self.confusion.surprise,
                          stones=self.confusion.stones.report,tempo=self.tempo_totals.copy(),
                          frontage={str(i):[round(n,3),round(self.combat.front[0][side,i],4)]
@@ -2046,7 +2155,7 @@ class Field:
     def owns_flag(self,key,sg):
         role,team,kind,n=key
         if kind=='protection':
-            off=0x32200+44*n
+            off=slots_tc.META+44*n
             if u(sg,off+12)!=n or u(sg,off+24)!=0 or u(sg,off+28)!=role:return False
             n=u(sg,off+20)
             if not 1<=n<300:return False
@@ -2059,6 +2168,8 @@ class Field:
         side=u(sg,0x2b8+248*n+40)
         return team==side or team==1 and side==2 and bool(u(sg,24)&4)
     def revert(self):
+        if getattr(self,'native_discord',None):
+            self.native_discord.clear(self.g)
         if not self.good():return
         self.player_combat.restore()
         self.flames.step(self,{})
@@ -2070,7 +2181,7 @@ class Field:
             # A character can leave the simulation between ticks. Restore only if its
             # original slot identity, model and exact modified stats still match.
             j,k,role,owner,unit,side,model,mx=ident
-            if (self.g.read(self.p+0x32200+44*slot+12,20)==pack(slot,side,j,k,role)
+            if (self.g.read(self.p+slots_tc.META+44*slot+12,20)==pack(slot,side,j,k,role)
                 and self.g.read(self.a+728*slot,8)==pack(0x71f8a4)+model
                 and self.g.read(self.a+728*slot+256,4)==F.pack(mx)):
                 self.write('power',slot,updated,original)

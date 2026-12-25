@@ -1,5 +1,7 @@
 """Ground approaches for the attacker's formation. Coordinates here are map squares."""
+import actor_layout as slots_tc
 from math import dist,ceil
+from collections import deque
 import struct
 from independent import word
 from campaign import ROLES
@@ -61,15 +63,15 @@ def straight(start,end,node,cell):
 
 def committed(b,j,h,k,nodes):
     """The head has an outstanding ladder decision, even if still on the field."""
-    a=b.roster-0x2b8-0x34fa0
+    a=b.roster-0x2b8-slots_tc.BEFORE
     slot=word(h,52)
     squad=a+0x2d00+176*j
-    if word(h,20)&1 and slot<150:
-        actor=b.read(a+0xfb40+144*slot,144)
+    if word(h,20)&1 and slot<slots_tc.COUNT:
+        actor=b.read(a+slots_tc.AI+144*slot,144)
         return (len(actor)==144 and word(actor,56)==slot and word(actor,60)==squad
                 and word(actor,64) in (0x7e,0x7f,0x80,3) and actor[128]&1
                 and actor[89:91]==bytes((5,k)))
-    if slot!=150 or word(h,20):return False
+    if slot!=slots_tc.EMPTY or word(h,20):return False
     ai=b.read(squad,176)
     if (len(ai)!=176 or word(ai,120)!=j or word(ai,124)!=a+144*word(h,68)
             or ai[167]!=word(h,72) or ai[169] not in nodes):return False
@@ -111,7 +113,54 @@ def company(b,gate,nodes,who,side):
         if x0<=x<x1 and z0<=z<z1 and not committed(b,j,h,k,nodes):return True
     return False
 
-def guidance(j,who,head,ai,base,lanes,cell,preferred,landings=None):
+def native_gate(b,i,k,target):
+    """Require SM5's current siege assignment even when it keeps the base as its objective."""
+    at=b.roster-0x2b8-slots_tc.BEFORE+144*i
+    order=b.read(at+88,52)
+    if len(order)!=52 or word(order,0)!=i or not order[32]&1 or order[48]!=k:return False
+    first,second,_,kind,phase=struct.unpack_from('<5I',order,8)
+    if kind in (1,3):return first==second==target
+    return kind in (2,4,5) and phase==5 and first==second==80
+
+def ground_step(scene,cell,start,node,lanes,tops,walks,prefer):
+    """One field tile toward a raised foot, including the bend at 虎牢關.
+
+    A rampart, a closed fort, a drop or an alternate deck cannot be used as
+    the approach. Only the existing ladder transition may cross onto a wall.
+    """
+    from retreat_route import exits
+    if not hasattr(scene,'area') or not hasattr(scene,'grid') or node in walks:return
+    first=tuple(map(int,start))
+    goals={}
+    for n,(tile,edge,low) in lanes.items():
+        if n in tops and low not in walks and dist(start,edge)<=8:
+            goals.setdefault(tile,[]).append((n!=prefer,dist(start,edge),n,low))
+    if not goals or first in goals:return
+    links=exits(scene.area)
+    def region(tile):
+        x,z=tile
+        if not (0<x<96 and 0<z<96):return
+        r=scene.grid[z*96+x]
+        if (0<r<128 and r not in walks and r not in scene.cells
+                and cell(x,z)==bytes((128,r))):return r
+    if region(first)!=node:return
+    queue=deque([(first,node,None,0)])
+    seen={first}
+    while queue:
+        at,r,step,length=queue.popleft()
+        if at in goals:
+            for _,_,n,low in sorted(goals[at]):
+                if r==low:return n,(step[0]+.5,step[1]+.5)
+        if length>=10:continue
+        x,z=at
+        for tile in ((x-1,z),(x+1,z),(x,z-1),(x,z+1)):
+            if tile in seen:continue
+            v=region(tile)
+            if not v or (r!=v and ((r,v) not in links or (v,r) not in links)):continue
+            seen.add(tile)
+            queue.append((tile,v,step or tile,length+1))
+
+def guidance(j,who,head,ai,base,lanes,cell,preferred,landings=None,*,scene=None,walks=()):
     """Only a free, marching squad's local movement waypoint can change.
     Leave the native attack target, path destination, positions and flags alone.
     """
@@ -130,9 +179,8 @@ def guidance(j,who,head,ai,base,lanes,cell,preferred,landings=None):
     if not (0<x<96000 and 0<z<96000 and 0<gx<96000 and 0<gz<96000
             and dist((x,z),(sx,sz))<=350):return
     choices=[(dist(start,edge),n,edge) for n,(_,edge,r) in lanes.items() if r==node]
-    if not choices:return
-    gap,n,edge=min(choices)
-    if gap<=.28:
+    if choices and min(choices)[0]<=.28:
+        _,n,edge=min(choices)
         # The old route stopped .15 squares on the field side. SM5 would
         # then turn a general back to the gate. Cross only at the foot of
         # this raised rung. The game still moves and animates the squad.
@@ -149,17 +197,22 @@ def guidance(j,who,head,ai,base,lanes,cell,preferred,landings=None):
         if not straight(start,edge,node,cell):continue
         if dist((gx/1000,gz/1000),edge)<.1:return
         return n,struct.pack('<f',1000*edge[0])+ai[36:40]+struct.pack('<f',1000*edge[1])
+    step=ground_step(scene,cell,start,node,lanes,landings or {},walks,preferred)
+    if step:
+        n,point=step
+        if dist((gx/1000,gz/1000),point)<.1 and (word(head,20) or cell(*map(int,point))[1]==node):return
+        return n,struct.pack('<f',1000*point[0])+ai[36:40]+struct.pack('<f',1000*point[1])
 
 def guide(b,plans,lanes,aims,eligible,landings=None,wall_nodes=None):
     """Steer separate attached squads even while the leader's order is intact.
-    A live wall objective, matching attack or ascent order and raised ladder are required.
+    Require a live wall objective, raised ladder and confirmed assault or native siege.
     SM5 performs the climb and chooses each combat contact.
     """
     if not plans or not hasattr(b,'current') or not hasattr(b,'h'):return
     from siege import squads,put,private,MANAGERS,MANAGER,LADDER,STATE
     from independent import GATES,GATE_SIZE,GATE_DATA
     p=b.roster-0x2b8
-    a=p-0x34fa0
+    a=p-slots_tc.BEFORE
     identity=struct.pack('<3I',p,STATE,a)
     if b.read(0x75d490,12)!=identity or not b.current():return
     cache={}
@@ -174,7 +227,7 @@ def guide(b,plans,lanes,aims,eligible,landings=None,wall_nodes=None):
     for i,(target,_,k,prefer,stage) in sorted(plans.items(),key=lambda item:-bravery(roles.get(item[0]))):
         tops=(landings or {}).get(k,{})
         ascent=stage=='ascent'
-        if stage not in ('climb','ascent') or not lanes.get(k) or not eligible(i,k,target):continue
+        if stage not in ('climb','ascent','native') or not lanes.get(k) or not eligible(i,k,target):continue
         owner=a+i*144
         order=b.read(owner+88,24)
         if len(order)!=24 or word(order,0)!=i:continue
@@ -186,6 +239,8 @@ def guide(b,plans,lanes,aims,eligible,landings=None,wall_nodes=None):
             # SM5 rounds some accepted 220 orders to the local navigation
             # mesh. Only accept a rounded point still on the ordered tile.
             if (x//1000,z//1000)!=tuple(map(int,tops[prefer])):continue
+        elif stage=='native':
+            if not native_gate(b,i,k,target):continue
         elif (target not in aims(i) or word(order,20) not in (1,3)
                 or word(order,8)!=target or word(order,12)!=target):continue
         r=b.roster+248*i+32
@@ -207,11 +262,16 @@ def guide(b,plans,lanes,aims,eligible,landings=None,wall_nodes=None):
                     and word(ai,152)&0x30081==1 and not word(ai,136) and ai[166]==1):
                 candidates.append((i,j,k,target,unit,order,goal if ascent else None,addr,head,ai,paired))
             if primary and committed(b,j,head,k,nodes):continue
-            change=guidance(j,i,head,ai,a,paths,cell,prefer,tops)
+            change=guidance(j,i,head,ai,a,paths,cell,prefer,tops,scene=b.scene,walks=nodes)
             if not change:continue
             n,new=change
             tx,_,tz=struct.unpack('<3f',new)
             cross=n in tops and dist((tx/1000,tz/1000),tops[n])<.001
+            tile=int(tx//1000),int(tz//1000)
+            high=cell(*tile)
+            if len(high)!=2 or high[0]!=128:continue
+            boundary=not cross and high[1]!=word(head,72)
+            if boundary and (high[1] in nodes or read_cell(*tile)!=high or b.read(addr,12)!=head[:12]):continue
             if cross:
                 if primary and (not paired or (k,n) in sent):continue
                 # Re-read the rung, field and walk before crossing a region
@@ -224,9 +284,13 @@ def guide(b,plans,lanes,aims,eligible,landings=None,wall_nodes=None):
                 if len(high)!=2 or high[1] not in nodes:continue
             gate=b.read(p+GATES+GATE_SIZE*k+GATE_DATA,40)
             rung=b.read(a+MANAGERS+MANAGER*k+LADDER*n+24,4)
-            if (len(gate)!=40 or word(gate,0)!=k or word(gate,36) not in (1,2)
+            if len(gate)!=40:continue
+            if target!=word(gate,24):
+                from ladder_ai import captain_objectives
+                if gate!=raw[GATE_DATA:GATE_DATA+40] or not captain_objectives(b,p,raw,target,nodes):continue
+            if (word(gate,0)!=k or word(gate,36) not in (1,2)
                     or word(gate,8)!=word(unit,8) or word(gate,4)==word(unit,8)
-                    or target not in (word(gate,24),word(gate,32))
+                    or i in struct.unpack_from('<4I',gate,12)
                     or len(rung)!=4 or rung[:3]!=bytes((5,k,n)) or rung[3]&3!=3
                     or (ascent and b.read(owner+32,12)!=goal)
                     or b.read(0x75d490,12)!=identity or b.read(owner+88,24)!=order
@@ -239,13 +303,14 @@ def guide(b,plans,lanes,aims,eligible,landings=None,wall_nodes=None):
             # An unseen squad needs the next route region as well as the
             # waypoint. With only XY, SM5 steers it back to the gate. Never
             # rewrite the actual region or the position of a soldier.
-            if (cross and not word(head,20) and word(head,52)==150
+            if ((cross or boundary) and not word(head,20) and word(head,52)==slots_tc.EMPTY
                     and ai[169]==word(head,72) and ai[169]!=high[1]
                     and b.read(addr,81)==head[:81] and b.read(pos+32,12)==new
                     and b.read(pos+120,52)==ai[120:172] and b.read(owner+88,24)==order
                     and b.read(a+MANAGERS+MANAGER*k+LADDER*n+24,4)==rung
                     and b.read(0x75d490,12)==identity and b.read(r,40)==unit and eligible(i,k,target)
-                    and (not primary or company(b,raw,nodes,i,word(unit,8)))
+                    and read_cell(*tile)==high
+                    and (not cross or not primary or company(b,raw,nodes,i,word(unit,8)))
                     and private(b,pos+169,1)):
                 put(b,pos+169,ai[169:170],high[1:2])
     if candidates:

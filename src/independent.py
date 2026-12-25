@@ -4,6 +4,7 @@ The scenario has 36 fixed rows. SM5 also schedules 24 auxiliary formations,
 using a free list distinct from the 20 garrisons. Editor units take only
 unused slots. Wall defenders use the captain slot reserved by their gate.
 """
+import actor_layout as slots_tc
 import struct,math
 from campaign import extension_slots,gate_count,identify,scenes,pack,ints,ROLES
 from deployment import SIZES,PRESETS,check,GUARD,WALLS,WALL_KIND,WALL_CAPTAINS
@@ -80,7 +81,7 @@ def pending_groups(sc,sg):
 
 def prepare(sc,p,sg,ai,model,terrain,gates=b''):
     """Validate the entire deployment and return bounded data edits only."""
-    root=p-0x34fa0
+    root=p-slots_tc.BEFORE
     edits=[]
     def edit(data,base,offset,new):
         old=data[offset:offset+len(new)]
@@ -181,7 +182,7 @@ def prepare(sc,p,sg,ai,model,terrain,gates=b''):
                 check(word(sg,o+44)==kind and word(sg,o+48)==sc.models.get(member,member)
                       and word(sg,o+36)==n and word(sg,o+40)==n
                       and word(sg,o+16)==(1<<n)-1 and word(sg,o+20)==0
-                      and word(sg,o+52)==150 and not sg[o+80]&7 and word(ai,q+120)==j
+                      and word(sg,o+52)==slots_tc.EMPTY and not sg[o+80]&7 and word(ai,q+120)==j
                       and word(ai,q+124)==root+144*h and word(ai,q+152)==1
                       and not word(ai,q+136),'added group not ready')
                 size+=n
@@ -305,9 +306,9 @@ def prepare_counts(sc,p,sg,ai,player=None):
             check(current in (n,full) and word(sg,o+40)==current
                   and word(sg,o+16)==(1<<current)-1 and not word(sg,o+20)
                   and word(sg,o+44)==kind and word(sg,o+48)==sc.models.get(role,role)
-                  and word(sg,o+52)==150 and word(sg,o+56)==1000 and sg[o+80]&7==late
+                  and word(sg,o+52)==slots_tc.EMPTY and word(sg,o+56)==1000 and sg[o+80]&7==late
                   and word(sg,o+76)==current-1 and word(ai,q+120)==j
-                  and word(ai,q+124)==(0 if late else p-0x34fa0+144*i)
+                  and word(ai,q+124)==(0 if late else p-slots_tc.BEFORE+144*i)
                   and not word(ai,q+136) and word(ai,q+152)==1-late,'squad not ready')
             # Use SM5's integer fraction of the original follower HP.
             # Both capacity and occupancy must shrink, otherwise a base
@@ -391,7 +392,7 @@ def prepare_reserves(sc,p,sg,ai):
         j=free[take]
         o=group(j)
         q=0x2d00+176*j
-        check(struct.unpack_from('<16I',sg,o+16)==(0,0,j,0,0,1,0,2,467,150,0,0,1,80,128,0)
+        check(struct.unpack_from('<16I',sg,o+16)==(0,0,j,0,0,1,0,2,467,slots_tc.EMPTY,0,0,1,80,128,0)
               and not sg[o+80] and not word(sg,o+564)
               and struct.unpack_from('<5I',sg,o+568)==(p+o+564,p+o+564,p+o+81,30,0)
               and struct.unpack_from('<4I',sg,o+592)==(p+o+441,30,30,0)
@@ -439,8 +440,8 @@ class Installer:
         raw=read(0x75d490,12)
         if len(raw)!=12:return
         p,state,a=struct.unpack('<3I',raw)
-        if p<0x1000000 or a!=p-0x34fa0 or state!=0x7b5898 or read(0x768110,4)!=pack(0):return
-        sc=identify(g,p+0xc7320)
+        if p<0x1000000 or a!=p-slots_tc.BEFORE or state!=0x7b5898 or read(0x768110,4)!=pack(0):return
+        sc=identify(g,p+slots_tc.STAGE)
         if not sc:return
         counts=getattr(sc,'counts',None)
         if not (sc.extra or sc.wall or counts):return
@@ -450,15 +451,15 @@ class Installer:
         if (unit>=36 or slot>=300 or read(p+owner(unit)+48,4)!=pack(465)
                 or read(p+group(slot)+48,4)!=pack(465) or read(p+group(slot)+68,4)!=pack(unit)):return
         def same():
-            return (read(0x75d490,12)==raw and read(0x75d544,4)==pack(p+0x72340)
-                    and read(p+0xc7320,92)==sc.raw[:92])
+            return (read(0x75d490,12)==raw and read(0x75d544,4)==pack(p+slots_tc.SIM)
+                    and read(p+slots_tc.STAGE,92)==sc.raw[:92])
         def ready():
-            return (same() and read(0x768110,4)==pack(0) and read(p+0x35194,4)==pack(150)
+            return (same() and read(0x768110,4)==pack(0) and read(p+0x35194,4)==pack(slots_tc.COUNT)
                     and read(state+0x1f0,4)==pack(1) and read(state+0x98,8)==player
                     and read(state+0x190,4)==pack(80) and (not sc.wall or read(state+0x94,4)==pack(0)))
         if not ready() or not writable(g,a,0xfb40) or not writable(g,p,0x356d4):return
         sg=read(p,0x356d4)
-        if len(sg)!=0x356d4 or word(sg,0x35190)!=150:return
+        if len(sg)!=0x356d4 or word(sg,0x35190)!=slots_tc.COUNT:return
         gates=b''
         if sc.wall:
             length=GATE_SIZE*len(sc.wall)

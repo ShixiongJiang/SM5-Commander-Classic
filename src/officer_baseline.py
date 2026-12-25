@@ -4,6 +4,7 @@ The human actor uses a saved skill tree. Its proxy model (465) is a mutable
 copy, so callers pass the actual officer model instead. No writes or save
 access. Apply balance.normalized and combat_rules.factors once downstream.
 """
+import actor_layout as slots_tc
 from struct import Struct, error
 from typing import NamedTuple
 
@@ -83,7 +84,7 @@ def native_baseline(g, role):
 
         p = word(_BATTLE)
         sim = word(_SIM)
-        if not 0x1000000 <= p < 0x7ff00000 or sim != p + 0x72340 or word(_MODE) != _SETTINGS:
+        if not 0x1000000 <= p < 0x7ff00000 or sim != p + slots_tc.SIM or word(_MODE) != _SETTINGS:
             return None
         settings = g.read(_SETTINGS + 0x18, 8)
         difficulty, strength = _PAIR.unpack(settings)

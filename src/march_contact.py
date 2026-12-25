@@ -1,4 +1,5 @@
 """Temporary encounters en route to a paid movement or defence objective."""
+import actor_layout as slots_tc
 from dataclasses import dataclass
 from math import dist
 from struct import unpack_from
@@ -154,7 +155,7 @@ def player_chief(b, side):
     if who != owner or slot >= 300 or b.read(b.roster+248*owner+40,4) != bytes(4):
         return
     row = b.read(p+0x5020+616*slot,81)
-    flags = b.read(p-0x34fa0+144*owner+120,4)
+    flags = b.read(p-slots_tc.BEFORE+144*owner+120,4)
     if (not row or len(row) != 81 or row[80]&7 or not flags or len(flags) != 4
             or not flags[0]&1 or flags[2]&2
             or unpack_from('<4I',row,16) != (1,1,slot,0)
@@ -162,7 +163,7 @@ def player_chief(b, side):
             or unpack_from('<2I',row,48) != (465,0)
             or not 0 < unpack_from('<I',row,56)[0] <= 1000
             or unpack_from('<I',row,68)[0] != owner
-            or b.read(p+0x32200+12,20) != pack('<5I',0,0,slot,0,465)
+            or b.read(p+slots_tc.META+12,20) != pack('<5I',0,0,slot,0,465)
             or b.read(0x7b5898+0x98,8) != pair):
         return
     x, y, z = unpack_from('<3f',row)
@@ -259,6 +260,7 @@ def watch_rash(c, human):
     b=c.b
     for i,role in tuple(b.roles.items()):
         if (i in c.marches or i in human or i in c.relief or i not in b.units
+                or i in getattr(c,'wall_guards',{}) or str(i) in c.status.get('wall_posts',{})
                 or '莽撞' not in LABELS.get(role,())):continue
         side=native_side(i)
         if side is None:continue

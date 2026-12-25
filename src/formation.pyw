@@ -1,7 +1,12 @@
 """SM5 Commander. Run only within the matching traditional-Chinese game."""
+import actor_layout as slots_tc
 from combat import *
 import battle_cpu
 from base_capture import CaptureLimits
+from musou_damage import MusouDamage
+from native_ranking import NativeRanking
+from native_discord import NativeDiscord
+from rockfall_view import NativeRocks
 from rest import LONGDAN_LIMIT
 from observer import Observer
 import player_options
@@ -122,6 +127,14 @@ def main():
     models=OwnModels()
     more=MoreModels()
     capture_limits=CaptureLimits()
+    musou_damage=MusouDamage()
+    ranking=NativeRanking()
+    discord=NativeDiscord()
+    native_rocks=NativeRocks()
+    crowd_log=None
+    if slots_tc.EXPANDED:
+        from crowd_trial import Observer as CrowdObserver
+        crowd_log=CrowdObserver(g.pid,slots_tc.CONTACT_DATA)
     records=None
     try:
         from battle_accounts import Reports
@@ -131,9 +144,18 @@ def main():
     try:
         while iswindow(g.win):
             now=time.monotonic()
+            if crowd_log:crowd_log.sample(g,now)
             # Set the native base budget in the menu, before stage initialization.
             enabled=not (HERE/'combat.off').exists()
             notice=capture_limits.poll(g,enabled,now)
+            if notice:log(notice)
+            notice=musou_damage.poll(g,enabled,now)
+            if notice:log(notice)
+            notice=ranking.poll(g,enabled,now,discord)
+            if notice:log(notice)
+            notice=discord.poll(g,enabled,now)
+            if notice:log(notice)
+            notice=native_rocks.poll(g,enabled,now)
             if notice:log(notice)
             # Pre-battle edits are made in the separate menu process.
             # Read only between battles, before the stage chooses its models.
@@ -173,8 +195,10 @@ def main():
                 continue
             if not field:
                 field=Field(g,link)
+                field.native_discord=discord
+                field.rock_view=native_rocks
                 field.records=records
-                session=f'{g.pid}-{hex(link[0]+0xc7320)}-{g.scene.index}'
+                session=f'{g.pid}-{hex(link[0]+slots_tc.STAGE)}-{g.scene.index}'
                 scope=live_scope(g.pid,session)
                 field.war=Battle(g.scene,preference(HERE,scope),HERE,single_default=True,scope=scope)
                 if handoff:
@@ -209,6 +233,7 @@ def main():
                     previous=None
                 timing=BattleTiming()
                 observer=Observer(field,player_options.load().target)
+                field.combat_observer=observer
                 if observer.target=='npc':field.target_priority=observer
                 log('Combat enabled for '+str(g.pid)+' at '+hex(link[0]))
             sampled=time.monotonic()
@@ -229,6 +254,8 @@ def main():
                     log('Removed opening spirit rolls '+str(state['random_spirit_removed']))
                 state['observer']=observer.active
                 state['player_target']=observer.target
+                state['npc_distance_selector']=ranking.active
+                state['native_discord']=discord.enabled
                 state['balance_version']='native-musou'
                 state['spirit_ceiling']=NEUTRAL_SPIRIT
                 state['scenario_spirit']=SCRIPT_SPIRIT
@@ -301,6 +328,8 @@ def main():
                     last_send=now
                 if now-last_report>=12:
                     log('Combat frame %d morale %s  active %s  updates %s skills %s'%(state['frame'],state['morale'],state['active'],state['writes'],state['skill_totals']))
+                    if 'combat_ai' in state or state.get('crowd_radius',{}).get('expansions'):
+                        log('Local decisions frame %d %s crowd %s'%(state['frame'],state.get('combat_ai',{}),state.get('crowd_radius',{})))
                     last_report=now
             # Check every battle frame while charging. Avoid sleeping through
             # a late hit followed by a release, including on a duplicate sample.

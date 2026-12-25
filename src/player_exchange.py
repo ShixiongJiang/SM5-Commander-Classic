@@ -8,25 +8,23 @@ from dataclasses import replace
 from math import dist
 from struct import Struct, error
 
-from balance import is_general
-from charge_guard import WINDUP, descriptor, linked, valid, word
-from combat_rules import Combat, native_finish, officer_modifiers, victim
-from skills import musou_might
-from specialties import contact, fierce
+import actor_layout as layout
+import contact_banks as banks
+from balance import is_general, is_officer
+from charge_guard import WINDUP, contact_flags, descriptor, linked, valid, word
+from combat_rules import Combat, frontage, native_finish, officer_modifiers, victim
+from specialties import contact
 
-RELEASE = 389
 POSITION = Struct('<fff')
 LIFE = Struct('<ff')
 
 
-def personal_multiplier(cmd, source, target, motion):
+def personal_multiplier(cmd, source, target):
     """Return only the part not already priced into the actor's ATK."""
     if (not is_general(source) or not is_general(target) or source.team == target.team
             or not source.count or not target.count or source.owner in cmd.withdrawing
             or source.owner in cmd.concealed or cmd.locked(source)):
         return 1.
-    if motion == RELEASE:
-        return (1. + musou_might(source, target, cmd)) * (1. + fierce(source, target))
     # The normal path stores duel and mixed-fight modifiers separately.
     # Both refer only to the officer here, since the actual striker is known.
     pair = {source.slot: source, target.slot: target}
@@ -42,8 +40,7 @@ def incoming_multiplier(field, cmd, rows, ab, hits, fresh, prior_hp):
     if len(hits) != 1 or len(fresh) != 1:
         return 1.
     key = next(iter(fresh))
-    if (not isinstance(key, tuple) or len(key) != 8 or key not in hits
-            or not isinstance(key[2], int) or not 320 <= key[2] < 512 or key[2] == WINDUP):
+    if key.musou or key not in hits:
         return 1.
     slot, row, member, _, _ = hits[key]
     source = cmd.groups.get(row.slot)
@@ -53,23 +50,26 @@ def incoming_multiplier(field, cmd, rows, ab, hits, fresh, prior_hp):
     target = replace(cmd.player_officer, observed=prior_hp)
     if competing_contact(field, cmd, rows, ab, target, striker=slot):
         return 1.
-    return personal_multiplier(cmd, source, target, key[2])
+    return personal_multiplier(cmd, source, target)
 
 
 def mask(raw):
-    # Both native contact sets describe the same hit, 192 slots per set.
-    return int.from_bytes(raw[:24], 'little') | int.from_bytes(raw[24:48], 'little')
+    # Both native hands describe the same hit.
+    half = len(raw) // 2
+    return int.from_bytes(raw[:half], 'little') | int.from_bytes(raw[half:], 'little')
 
 
 def competing_contact(field, cmd, rows, ab, victim, striker=0):
     """Decline ambiguous HP deltas, including a follower striking off-target."""
     bit = 1 << victim.actor
-    for slot, row, _, _, _ in rows:
+    for slot, row, member, _, _ in rows:
         if not slot or slot == striker or row.team == victim.team:
             continue
-        src = cmd.groups.get(row.slot)
-        if not striker and src and src.target == victim.slot and contact(src, victim):
-            return True
+        # A squad lock is not a competing officer hit. Soldiers (including
+        # garrison leaders) have their own frontage and must never veto a
+        # fresh, verified P1 strike. Keep the stricter incoming-source check.
+        if not striker and (member or not is_officer(row)):
+            continue
         off = slot * 728
         motion = word(ab, off + 0x58)
         if not 320 <= motion < 512 or motion == WINDUP:
@@ -77,8 +77,8 @@ def competing_contact(field, cmd, rows, ab, victim, striker=0):
         swing = word(ab, off + 0x34)
         if not valid(swing):
             continue
-        raw = field.g.read(swing, 48)
-        if not raw or len(raw) != 48 or mask(raw) & bit:
+        raw = banks.sample(field.g.read, swing)
+        if not raw or mask(raw) & bit:
             return True
     return False
 
@@ -93,12 +93,12 @@ class NativeAllowance:
     def __init__(self):
         self.recent = {}
 
-    def price(self, frame, cmd, morale, target, sources, before, after, maximum, stamp, stands):
-        # The native hit marker already identifies the actual target even
-        # during retargets. An exchange bonus still requires the return lock.
+    def price(self, frame, cmd, morale, target, sources, before, after, maximum, stamp, stands,
+              *, musou=False):
+        # A normal swing uses its confirmed contact as the attacker's lock.
+        # Native area attacks retain the original formation links below.
         battle = Combat()
         local = copy(cmd)
-        local.player_hits = {}
         local.player_after = {}
         local.visible_max_hp = {target.slot: maximum}
         local.native_brace = set(getattr(cmd, 'native_brace', ()))
@@ -120,7 +120,24 @@ class NativeAllowance:
         if not links:
             return None
         local.groups = {**cmd.groups, **groups}
-        front = (dict.fromkeys(((v.team, v.owner) for v in groups.values()), 1.), links, {})
+        if (not musou and len(sources)==1 and getattr(sources[0],'human',False)
+                and sources[0].target!=target.slot):
+            # A manual swing can hit B while the formation is aiming at A.
+            # Price crowding at the victim of that swing only. Preserve the
+            # actual army's links and its separate officer damage ledger.
+            view=copy(local)
+            view.player_officer=replace(sources[0],target=target.slot)
+            frontage(cmd.groups,view)
+            local.attacker_scales=view.attacker_scales
+            local.melee_members=view.melee_members
+        if musou:
+            # A native 無雙 sweep hits bystanders as well as the selected
+            # formation. A hit bit proves contact, not a formation lock.
+            # Preserve the same direct/indirect split as a rendered NPC.
+            # Keep the field's already-computed crowd and trait modifiers.
+            front = frontage(groups, copy(local))
+        else:
+            front = (dict.fromkeys(((v.team, v.owner) for v in groups.values()), 1.), links, {})
         key = (target.team, target.key, stamp)
         self.recent = {k: row for k, row in self.recent.items() if 0 <= frame-row[0] < 60}
         last, left = self.recent.get(key, (frame-1, float('inf')))
@@ -129,7 +146,7 @@ class NativeAllowance:
         battle.last_health[target.team, target.role] = before
         battle.stands = stands
         result = battle.step(frame, groups, morale, local, defer_shares=True, confirmed_front=front)
-        if not battle.last_rates.get(victim(target)) or target.key not in battle.previous:
+        if target.key not in battle.previous or (not musou and not battle.last_rates.get(victim(target))):
             return None
         self.recent[key] = frame, battle.previous[target.key][2]
         value = result.get(target.slot, after)
@@ -142,10 +159,10 @@ class NativeAllowance:
 class PlayerExchange:
     def __init__(self):
         self.last = None
+        self.pending = {}
         self.outgoing = NativeAllowance()
 
     def sample(self, field, cmd, rows, ab, frame, morale):
-        cmd.player_hits = {}
         cmd.player_after = {}
         hero = getattr(cmd, 'player_officer', None)
         if not hero:
@@ -155,12 +172,12 @@ class PlayerExchange:
             self._sample(field, cmd, rows, ab, frame, hero, morale)
         except (OSError, error, OverflowError):
             self.last = None
-            cmd.player_hits.clear()
             cmd.player_after.clear()
 
     def _sample(self, field, cmd, rows, ab, frame, hero, morale):
         old, self.last = self.last, None
-        actor = field.a - 0x5e0
+        pending, self.pending = self.pending, {}
+        actor = field.a - layout.GAP
         read = field.g.read
         body = read(actor, 0x150)
         if (not body or len(body) != 0x150 or word(body, 0) != 0x71fa64
@@ -172,7 +189,7 @@ class PlayerExchange:
             return
         stamp = hero.key, body[4:8], body[12:16]
         targets = {slot: ident for slot, row, k, ident, _ in rows
-                   if slot and not k and row.team != hero.team and row.actor == slot and is_general(row)}
+                   if slot and not k and row.team != hero.team and row.actor == slot and is_officer(row)}
         motion = word(body, 0x58)
         if not 320 <= motion < 512 or motion == WINDUP:
             self.last = frame, stamp, None, 0, targets
@@ -184,16 +201,19 @@ class PlayerExchange:
         if not valid(swing) or not valid(desc):
             return
         key = actor, bytes(body[:8]), motion, desc, swing
-        raw = read(swing, 48)
-        if not raw or len(raw) != 48 or not field.charge_guard.same_swing(field, key):
+        raw = banks.sample(read, swing)
+        if not raw or not field.charge_guard.same_swing(field, key):
             return
         marked = mask(raw)
-        used = old[3] if old and old[1] == stamp and old[2] == key else 0
+        same = old and old[1] == stamp and old[2] == key
+        used = old[3] if same else 0
+        if not same:
+            pending = {}
         # Consume a contact even when it was blocked, the target is a soldier,
         # or the damage came from several sources. No later retry on that bit.
         self.last = frame, stamp, key, marked | used, targets
         fresh = marked & ~used
-        if (not fresh or not old or old[1] != stamp or not 0 < frame - old[0] <= 120
+        if (not (fresh or pending) or not old or old[1] != stamp or not 0 < frame - old[0] <= 120
                 or old[0] != field.combat.frame or not cmd.player_valid()):
             return
         info = descriptor(field.g, desc)
@@ -202,16 +222,21 @@ class PlayerExchange:
         flags = read(info[2] + 64 * (motion - 320), 4)
         if not flags or len(flags) != 4:
             return
-        attack = word(flags, 0) & 0x2070
-        if (attack & 0x70) not in (0x10, 0x40, 0x50) or (attack & 0x2000 and motion != RELEASE):
+        kind = contact_flags(motion, word(flags, 0))
+        if kind is None:
             return
+        musou = kind == 'musou'
         for slot, ident in targets.items():
-            if not fresh & (1 << slot) or old[4].get(slot) != ident:
+            start = frame if fresh & (1 << slot) else pending.get(slot)
+            if (start is None or not 0 <= frame-start <= 4 or not marked & (1 << slot)
+                    or old[4].get(slot) != ident):
                 continue
             q = cmd.groups[ident[0]]
+            if not musou and not is_general(q):
+                continue
             prev = field.combat.previous.get(q.key)
             if (not prev or prev[0] != (q.team, slot, True) or q.observed is None
-                    or not 11 < q.observed < prev[1] <= 1000 or native_finish(q.observed)
+                    or not 11 < q.observed <= prev[1] <= 1000 or native_finish(q.observed)
                     or q.slot in field.skills.shield or q.slot in field.skills.hits
                     or q.slot in getattr(field.skills, 'native_losses', ())
                     or not linked(field, ab, slot) or not field.officer_ok(q)
@@ -224,12 +249,16 @@ class PlayerExchange:
                 continue
             # Revalidate the same swing and the victim bit after checking all
             # potential contributors. The Field still owns the guarded HP write.
-            current = read(swing, 48)
-            if (current and len(current) == 48 and mask(current) & (1 << slot)
+            current = banks.sample(read, swing)
+            if (current and mask(current) & (1 << slot)
                     and field.charge_guard.same_swing(field, key) and cmd.player_valid()):
-                if motion == RELEASE:
-                    cmd.player_hits[q.slot] = personal_multiplier(cmd, hero, replace(q, observed=prev[1]), motion)
-                else:
-                    price = self.outgoing.price(frame, cmd, morale, q, [hero], prev[1], q.observed,
-                                                ident[-1], (stamp, slot, ident), field.combat.stands)
-                    if price is not None:cmd.player_after[q.slot] = price
+                if q.observed == prev[1]:
+                    # SM5 may set the victim bit just before committing HP.
+                    # Bridge only this same, still-verified 無雙 contact.
+                    if musou:
+                        self.pending[slot] = start
+                    continue
+                price = self.outgoing.price(frame, cmd, morale, q, [hero], prev[1], q.observed,
+                                            ident[-1], (stamp, slot, ident), field.combat.stands,
+                                            musou=musou)
+                if price is not None:cmd.player_after[q.slot] = price

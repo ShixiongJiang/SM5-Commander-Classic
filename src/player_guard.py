@@ -4,6 +4,7 @@ The motion flags in the stock bank may also be used by a second officer.
 Give the player a private data view of those flags. All animation assets,
 attack definitions and timings remain the original ones. No code changes.
 """
+import actor_layout as slots_tc
 import ctypes as ct
 from struct import Struct
 from battledata import P,Z,k,w,function
@@ -29,11 +30,11 @@ def source(g,desc):
             or moves!=base+0x1820 or attacks!=moves+0x8020 or not valid(attacks)):return
     return raw,moves
 
-def private_data(g,size):
+def private_data(g,size,preferred=None):
     # Like the private officer name storage, these are non-executable
     # game data. The engine can retain references across a screen change.
     reserve=function(k,'VirtualAllocEx',P,P,P,Z,w.DWORD,w.DWORD)
-    return reserve(g.h,None,size,0x3000,4)
+    return reserve(g.h,preferred,size,0x3000,4)
 
 def put(g,at,data):
     done=Z()
@@ -55,7 +56,7 @@ class PlayerGuard:
         self.player=player
         self.g=player.g
         self.actor=player.actor
-        self.flag=player.p+0x32200+40
+        self.flag=player.p+slots_tc.META+40
         self.owner=None
         self.saved=None
         self.owned_flag=False

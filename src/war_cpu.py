@@ -264,7 +264,7 @@ def siege_tick(c,frame):
     # A combat report can span several movement ticks. Keep the local
     # ladder waypoint current while orders are active, using battle time.
     now=getattr(c,'frame',frame)
-    if getattr(c,'storming',None) and 0<=now-frame<=FPS:return now
+    if (getattr(c,'storming',None) or getattr(c,'native_ladders',False)) and 0<=now-frame<=FPS:return now
     return frame
 
 def besiege(c):

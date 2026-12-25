@@ -1,4 +1,5 @@
 """Battle-local recovery. Internal HP and allowances are thousandths of maximum."""
+import actor_layout as slots_tc
 from dataclasses import dataclass
 from math import hypot, floor, isfinite
 from balance import is_general, is_officer, ratings
@@ -99,7 +100,7 @@ class Recovery:
             return (is_general(q) and q.count and q.owner not in inactive and q.owner not in withdrawing
                     and q.owner not in getattr(cmd,'preparing',()) and not cmd.locked(q)
                     and ((q.observed is not None and 0<q.observed<=CEILING)
-                         if q.active&1 else q.actor==150 and 0<q.hp<=CEILING))
+                         if q.active&1 else q.actor==slots_tc.EMPTY and 0<q.hp<=CEILING))
         for source in groups.values():
             if '黃天' not in LABELS.get(source.role,()) or not available(source):continue
             key=(source.team,source.owner,source.role)
@@ -142,7 +143,7 @@ class Recovery:
             if not is_officer(q):continue
             visible=bool(q.active&1)
             observed=q.observed if visible else q.hp
-            if observed is None or not 0<observed<=CEILING or (not visible and q.actor!=150):continue
+            if observed is None or not 0<observed<=CEILING or (not visible and q.actor!=slots_tc.EMPTY):continue
             key=identity(q,self.chiefs.get(q.owner,-1))
             if key in seen:continue
             seen.add(key)

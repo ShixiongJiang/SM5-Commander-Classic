@@ -1,4 +1,5 @@
 """Choose a formation to engage. Never rewrite an actor's live attack pointer."""
+import actor_layout as slots_tc
 from collections import defaultdict
 from math import hypot
 from struct import unpack_from
@@ -46,7 +47,7 @@ def mission_owners(field, sg, leaders, objectives, rivals):
     if field.contact_missions:
         manager=word(0x75d550)
         size=(len(scene.events)+7)//8
-        if (0x100000<manager<0x7fff0000 and word(manager+0x1b00)==field.p+0xc7320+scene.s5):
+        if (0x100000<manager<0x7fff0000 and word(manager+0x1b00)==field.p+slots_tc.STAGE+scene.s5):
             raw=field.g.read(manager+0x1984,size)
             if raw and len(raw)==size:
                 field.contact_events=int.from_bytes(raw,'little')

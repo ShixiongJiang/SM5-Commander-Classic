@@ -3,6 +3,7 @@
 No extra skill casts or changes to the HP budget. The live skill clock
 owns events. Allied grants share a recipient cooldown per effect.
 """
+import actor_layout as slots_tc
 from collections import defaultdict
 from copy import copy
 from dataclasses import dataclass,replace
@@ -456,7 +457,7 @@ class Reactions:
             def available(v):
                 return (v.owner not in getattr(cmd,'preparing',()) and
                         ((v.observed is not None and 0<v.observed<=1000) if v.active&1
-                         else v.actor==150 and 0<v.hp<=1000))
+                         else v.actor==slots_tc.EMPTY and 0<v.hp<=1000))
             if not available(q):return []
             used=getattr(cmd,'rest_used',{})
             peers=[v for v in peers if available(v) and hp(v)<=250

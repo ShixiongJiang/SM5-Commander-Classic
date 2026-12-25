@@ -1,4 +1,5 @@
 """One read-only journal per native SM5 battle. No work on a menu frame."""
+import actor_layout as slots_tc
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -47,13 +48,13 @@ def read_end(game,book):
     if word(0x75d490)!=book.stage:return None
     m=word(0x75d550)
     if not 0x100000<m<0x7fff0000:return None
-    script=book.stage+0xc7320+book.scene.s5
+    script=book.stage+slots_tc.STAGE+book.scene.s5
     if word(m+0x1b00)!=script:return None
     count=(len(book.scene.events)+7)//8
     flags=game.read(m+0x1984,count)
     if not flags or len(flags)!=count:return None
     result=winner(book.scene,int.from_bytes(flags,'little'))
-    if result is None or game.read(book.stage+0xc7320,92)!=book.scene.raw[:92]:return None
+    if result is None or game.read(book.stage+slots_tc.STAGE,92)!=book.scene.raw[:92]:return None
     last=word(0x768110)
     if (last<book.frame or word(0x75d550)!=m or word(m+0x1b00)!=script
             or word(0x75d490)!=book.stage):return None

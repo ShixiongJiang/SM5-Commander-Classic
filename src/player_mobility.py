@@ -1,4 +1,5 @@
 """On-foot traversal and attack immunity for the local SM5 Commander player."""
+import actor_layout as slots_tc
 import json,struct,time,ctypes as ct,traceback
 from personality import LABELS
 from retreat_speed import MARCH
@@ -34,12 +35,12 @@ class Player:
         self.g=g
         self.p,self.a=link
         self.scene=g.scene
-        self.ai=self.p-0x34fa0+0x2d00
+        self.ai=self.p-slots_tc.BEFORE+0x2d00
         self.observer=Observer(self)
         # Check the formation proxy as strictly as the Musou guard does.
         # An empty read cannot stand in for officer 0, team 0 or slot 0.
         if hasattr(g,'h') and not isinstance(g,_Exact):self.observer.g=_Exact(g)
-        self.actor=self.a-0x5e0
+        self.actor=self.a-slots_tc.GAP
         # Other consumers use Player for identity checks only. The movement
         # worker takes one options snapshot per battle, outside their hot path.
         self.options=player_options.DEFAULT
@@ -48,15 +49,15 @@ class Player:
         self.track_march=False
     def good(self):
         g=self.g
-        return (ptr(g,0x75d490)==self.p and ptr(g,0x75d51c)==self.a-0x14a0 and
-                g.read(self.p+0xc7320,92)==self.scene.raw[:92] and ptr(g,PLAYER+0x1f0)==1)
+        return (ptr(g,0x75d490)==self.p and ptr(g,0x75d51c)==self.a-slots_tc.FIRST and
+                g.read(self.p+slots_tc.STAGE,92)==self.scene.raw[:92] and ptr(g,PLAYER+0x1f0)==1)
     def identity(self):
         try:return self._identity()
         except (OSError,struct.error):return None
     def _identity(self):
         g=self.observer.g
         a=self.actor
-        if not self.observer.valid() or ptr(g,self.a-0x14a0+0x94)!=a:return None
+        if not self.observer.valid() or ptr(g,self.a-slots_tc.FIRST+0x94)!=a:return None
         who=ptr(g,PLAYER+0x8c)
         if not 0<=who<41 or ptr(g,0x76bc88+465*72)!=who:return None
         # Only the low byte holds the motion key. For example, Zhao Yun

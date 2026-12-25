@@ -15,6 +15,7 @@ the count. Putting them back runs the other way. The motion loader gets
 room for the larger list before the game can produce it. Its stack setup
 and teardown are changed together in a single write on one page.
 """
+import actor_layout as slots_tc
 import struct,hashlib,time,traceback,ctypes as ct
 from ctypes import wintypes as w
 from campaign import HERE,pack
@@ -108,7 +109,7 @@ def loading(g):
     p,=struct.unpack('<I',raw)
     tag,slots,held,at=struct.unpack('<4I',head)
     if tag!=BODY_TAG:return True
-    return p>=0x1000000 and not slots and not at and g.read(0x768110,4)==pack(0) and g.read(p+0x35194,4)==pack(150)
+    return p>=0x1000000 and not slots and not at and g.read(0x768110,4)==pack(0) and g.read(p+0x35194,4)==pack(slots_tc.COUNT)
 
 # Final caches have 34 motions (including set 56 and potentially the
 # player's 39 in addition to motion 47) and 195 weapon parts. The shorter

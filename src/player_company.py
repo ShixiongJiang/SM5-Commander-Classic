@@ -3,6 +3,7 @@
 Never enlarge player record 465 or borrow its actor. The native order we use
 for each follower is the same escort order as 虎牢關 event 55.
 """
+import actor_layout as slots_tc
 from campaign import ROLES, SQUADS, FIELD_SQUADS, DEPUTY_NAMES
 
 
@@ -274,7 +275,7 @@ def resume(c):
     children=getattr(c,'player_followers',())
     if not children or c.frame<getattr(c,'player_review',0) or not c.frame:return
     c.player_review=c.frame+120
-    base=b.roster-0x2b8-0x34fa0
+    base=b.roster-0x2b8-slots_tc.BEFORE
     if b.read(0x75d498,4)!=base.to_bytes(4,'little'):return
     for i in children:
         if i in c.assignments or i in c.stagger or i in c.controls or i in c.busy or i in c.retiring:continue

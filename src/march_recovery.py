@@ -1,4 +1,5 @@
 """Short, same-layer sidesteps for rendered squads pinned against scenery."""
+import actor_layout as slots_tc
 from dataclasses import dataclass
 from math import dist
 from struct import pack, unpack
@@ -46,18 +47,23 @@ def local_walk(q, nav, row):
             and nav[16:28]==nav[48:60]==row[64:76] and point(nav,16) is not None)
 
 
-def free_actor(field, q, root):
+def free_actor(field, q, root, *, on_wall=False):
     # The officer may have acquired a personal target even when both the
     # squad target and the formation combat flag are clear (e.g. 05:21).
     read = field.g.read
-    a = read(root+0xfb40+144*q.actor,144)
+    a = read(root+slots_tc.AI+144*q.actor,144)
     if (not a or len(a)!=144 or word(a,56)!=q.actor or word(a,60)!=field.ai+176*q.slot
             or word(a,64) not in (0,8,28,43) or word(a,68)!=0x91
-            or word(a,128) not in (1,5,0x201,0x205)
-            or any(a[32:40]) or any(a[72:80]) or word(a,112)
+            or any(a[72:80]) or word(a,112)
             or word(a,88)!=0xffffffff or word(a,108)!=0xffffffff):
         return False
-    record = read(field.p+0x32200+44*q.actor+12,16)
+    # A stranded wall sentry may be awaiting a stair exit even with a
+    # valid paid order. Keep the ordinary ground recovery filter intact.
+    if not (word(a,128) in (1,5,0x201,0x205) and not any(a[32:40])):
+        if not (on_wall and word(a,128)==0x401 and word(a,64)==8 and
+                word(a,32)==0 and word(a,36)==4 and a[132]==q.node):
+            return False
+    record = read(field.p+slots_tc.META+44*q.actor+12,16)
     return bool(record and len(record)==16 and word(record,0)==q.actor
                 and word(record,4)==q.team and word(record,8)==q.slot and not word(record,12))
 
@@ -130,7 +136,7 @@ class MarchRecovery:
                 and old[4:8]==new[4:8] and all(0<v<96000 for v in unpack('<f4xf',new))):
             return field.ai+176*j+32
 
-    def issue(self, field, q, sg, nav, row, step):
+    def issue(self, field, q, sg, nav, row, step, *, on_wall=False):
         j, i = q.slot, q.owner
         root = field.ai-0x2d00
         a = 0x5020+616*j
@@ -152,7 +158,7 @@ class MarchRecovery:
         if (not order or len(order)!=144 or order[88:116]!=row[88:116] or order[120:124]!=row[120:124]
                 or order[128:136]!=row[128:136] or order[32:44]!=row[32:44]):
             return False
-        if not word(nav,152)&8 and (order[64:76]!=row[64:76] or not free_actor(field,q,root)):
+        if not word(nav,152)&8 and (order[64:76]!=row[64:76] or not free_actor(field,q,root,on_wall=on_wall)):
             return False
         self.pending = (j,before,after)
         try:
@@ -171,9 +177,11 @@ class MarchRecovery:
         scene = field.scene
         root = field.ai-0x2d00
         waiting = []
+        wall = getattr(field,'wall_departure',None)
         for j,q in groups.items():
             i = q.owner
-            if (not q.active&1 or not q.leader or q.hp<=0 or not 1<=q.actor<150
+            if wall and j in wall.tracks:continue
+            if (not q.active&1 or not q.leader or q.hp<=0 or not 1<=q.actor<slots_tc.COUNT
                     or not 2<=i<60 or i in blocked or i not in leaders or q.target>=0
                     or q.aux_guard or not 0<q.node<128 or j in field.supply.waves
                     or leaders[i].role not in ROLES or q.team!=leaders[i].team

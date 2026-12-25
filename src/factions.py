@@ -1,4 +1,5 @@
 """Live command ownership, separate from SM5's friendly/hostile combat buckets."""
+import actor_layout as slots_tc
 from struct import unpack_from
 
 THREE_WAY = frozenset((206, 209, 217, 237))
@@ -49,7 +50,7 @@ def field_rivalry(game, scene, stage):
     def completed(event):
         manager=word(0x75d550)
         if (not 0x100000<manager<0x7fff0000 or word(0x75d490)!=stage or
-                word(manager+0x1b00)!=stage+0xc7320+scene.s5):
+                word(manager+0x1b00)!=stage+slots_tc.STAGE+scene.s5):
             return None
         return bool(word(manager+0x1984+4*(event//32)) & (1<<(event%32)))
     return rivalry(scene,completed)

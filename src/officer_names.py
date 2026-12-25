@@ -3,6 +3,7 @@
 Created names use immutable, private text storage. The stock strings, executable
 code, deployment rows, saved game and model resources are left untouched.
 """
+import actor_layout as slots_tc
 import time,struct,hashlib
 from independent import writable
 from overhead import Overhead
@@ -303,14 +304,14 @@ def name_scene(g):
     p=ptr(g,0x75d490)
     sim=ptr(g,0x75d544)
     a=ptr(g,0x75d51c)
-    if (p<0x1000000 or a<0x1000000 or sim!=p+0x72340
-            or ptr(g,0x75d498)!=p-0x34fa0 or ptr(g,0x75d494)!=0x7b5898
-            or ptr(g,0x7b5898+0x1f0)!=1 or ptr(g,p+0x35190)!=150
-            or g.read(sim+0x54f60,8)!=pack(sim+0x54600,150)
+    if (p<0x1000000 or a<0x1000000 or sim!=p+slots_tc.SIM
+            or ptr(g,0x75d498)!=p-slots_tc.BEFORE or ptr(g,0x75d494)!=0x7b5898
+            or ptr(g,0x7b5898+0x1f0)!=1 or ptr(g,p+0x35190)!=slots_tc.COUNT
+            or g.read(sim+0x54f60,8)!=pack(sim+slots_tc.QUEUES,slots_tc.COUNT)
             or ptr(g,0x75d53c)!=0x7680f0 or ptr(g,a+8)!=a+0x90
             or g.read(a+0x90+0x46e48,4)!=struct.pack('<hh',600,600)
-            or not writable(g,p,0x35200) or not writable(g,a,0x46f00)):return
-    sc=identify(g,p+0xc7320)
+            or not writable(g,p,0x35200) or not writable(g,a,slots_tc.BODY_RANGE)):return
+    sc=identify(g,p+slots_tc.STAGE)
     if sc and ptr(g,0x75d490)==p:return p,sc
 
 def watch():
@@ -343,8 +344,8 @@ def watch():
             if link and g.read(0x7b5898+0x98,8)==pack(0,0):
                 p,sc=link
                 valid=lambda:(ptr(g,0x75d490)==p and
-                             g.read(p+0xc7320,200)==sc.raw[:200] and
-                             g.read(p+0xc7320+200,4608)==sc.parts[1])
+                             g.read(p+slots_tc.STAGE,200)==sc.raw[:200] and
+                             g.read(p+slots_tc.STAGE+200,4608)==sc.parts[1])
                 custom=names.update(sc,valid)
                 correct=glyphs.update(names.owned,valid,custom)
                 if correct!=labels:

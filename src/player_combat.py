@@ -10,7 +10,7 @@ import struct
 from balance import Command, is_officer, normalized
 from combat_rules import Group, NEUTRAL_SPIRIT, actor_power, native_finish
 from officer_baseline import native_baseline
-from player_exchange import NativeAllowance, PlayerExchange, RELEASE, incoming_multiplier
+from player_exchange import NativeAllowance, PlayerExchange, incoming_multiplier
 from skills import Tactics
 from specialties import LastStand, challengers
 from supply_field import player_post
@@ -62,7 +62,8 @@ def command_snapshot(player,scene,groups,*args,**kwargs):
 
 
 def scaled(cmd,q,base,core,morale):
-    mods=normalized(cmd.actor(q,0,q.role),*core)
+    mods=cmd.actor(q,0,q.role)
+    if core is not None:mods=normalized(mods,*core)
     power=actor_power(cmd,q,mods,q.role,True,(base.attack,base.defense),morale)
     return base.hp*mods.durability,POWER.pack(*power)
 
@@ -100,6 +101,7 @@ def resize(raw,maximum):
 class PlayerCombat:
     def __init__(self):
         self.key=self.base=self.saved_power=self.saved_max=self.last=None
+        self.battle_scale=None
         self.player=None
         self.damage=player_options.load().damage
         self.stands=LastStand()
@@ -160,11 +162,14 @@ class PlayerCombat:
         # proxy in collect(). Only remove that exact role-465 placeholder.
         if j in groups and (groups[j].role!=465 or groups[j].owner!=owner):return
         key=stamp,post.role,owner,j
-        if key!=self.key:
-            base=native_baseline(pl.g,post.role)
+        if key!=self.key or self.battle_scale is not field.battle_scale:
+            base=(field.battle_scale.base(post.role,True) if field.battle_scale
+                  else native_baseline(pl.g,post.role))
             if not base:return
+            if key!=self.key:self.saved_power=self.saved_max=None
             self.key,self.base=key,base
-            self.saved_power=self.saved_max=self.last=None
+            self.battle_scale=field.battle_scale
+            self.last=None
             self.contacts.clear()
             self.pending.clear()
             self.incoming=NativeAllowance()
@@ -202,7 +207,8 @@ class PlayerCombat:
         stats=pl.g.read(pl.actor+256,56)
         if not stats or len(stats)!=56:return
         life,current=stats[:12],stats[48:]
-        maximum,power=scaled(cmd,q,self.base,field.core[q.role],morale)
+        core=None if self.battle_scale else field.core[q.role]
+        maximum,power=scaled(cmd,q,self.base,core,morale)
         updated=resize(life,maximum)
         if updated is None or not all(1<=n and isfinite(n) for n in POWER.unpack(current)+POWER.unpack(power)):return
         # Never bootstrap from a previous multiplier. Keep native originals
@@ -252,16 +258,16 @@ class PlayerCombat:
         cmd.escort_parts[q.slot]=parts
         unit=mx/1000.
         loss=(prior[2]-hp)/unit
-        price=None
-        if all(isinstance(key,tuple) and len(key)==8 and key[2]!=RELEASE for key in fresh):
-            sources=[cmd.groups[hits[key][1].slot] for key in fresh]
-            price=self.incoming.price(frame,cmd,morale,q,sources,prior[2]/unit,hp/unit,mx,self.key,self.stands)
+        musou=any(key.musou for key in fresh)
+        sources=[cmd.groups[hits[key][1].slot] for key in fresh]
+        price=self.incoming.price(frame,cmd,morale,q,sources,prior[2]/unit,hp/unit,mx,self.key,self.stands,
+                                  musou=musou)
         if price is not None:
             value,parts=price
-            if parts:cmd.escort_parts[q.slot]=parts
+            if parts or musou:cmd.escort_parts[q.slot]=parts
             target=value*unit
         else:
-            # Native Musou retains its own damage calculation.
+            # No active attacker qualified for the measured exchange.
             guard=cmd.battle.get(q,'guard')
             if q.slot in cmd.battle.stands:
                 guard=max(guard,self.stands.protect(frame,q,cmd.battle,prior[2]/unit,True,True))

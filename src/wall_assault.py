@@ -3,6 +3,7 @@
 An assault starts on approach, climbs only at a raised ladder and keeps a live
 crew as its priority. The game resolves ascent and every actual contact.
 """
+import actor_layout as slots_tc
 import struct
 from math import dist
 from collections import Counter
@@ -62,7 +63,7 @@ def approaches(c,k,gate):
         if feet and len(feet)==struct.unpack_from('<I',gate,0xa0c)[0] and nodes[k]:
             known[key]=(feet,nodes[k],real)
     else:feet,nodes[k],edges[k]=known[key]
-    m=b.read(p-0x34fa0+MANAGERS+MANAGER*k,LADDER*LADDERS)
+    m=b.read(p-slots_tc.BEFORE+MANAGERS+MANAGER*k,LADDER*LADDERS)
     up={n for n in feet if len(m)==LADDER*LADDERS and tuple(m[LADDER*n+0x18:LADDER*n+0x1a])==(5,k) and m[LADDER*n+0x1b]&3==3}
     return feet,up
 
@@ -125,17 +126,20 @@ def placement(b,i,nodes):
     return head_node,occupied
 
 def forget(c,i):
+    # A fresh command takes ownership of an automatic wall interception.
+    getattr(c,'wall_guards',{}).pop(i,None)
     for key in ('storming','storm_started','storm_progress','storm_roles','storm_retry','storm_intent','storm_follow','storm_capture'):
         c.__dict__.get(key,{}).pop(i,None)
 
-def storm(c,stop):
+def storm(c,stop,*,native_siege=frozenset()):
     """One native order at a time. A target is not evidence of ascent."""
     from independent import word
-    from ladder_routes import guide,landing,company,committed
+    from ladder_routes import guide,landing,company,committed,native_gate
     from siege import squads,gate_details,machine_detail
     b,f=c.b,c.frame
     if f<c.__dict__.get('storm_after',0):return False
     c.storm_after=next_guide(c,f)
+    c.native_ladders=False
     if (HERE/'siege.off').is_file():return False
     plans=c.__dict__.setdefault('storming',{})
     started=c.__dict__.setdefault('storm_started',{})
@@ -148,7 +152,7 @@ def storm(c,stop):
         walls=besieged(b)
         p=b.roster-0x2b8
         if not walls and not plans and not follow and not started and not getattr(c,'storm_capture',{}):return False
-        sent=b.read(p-0x34fa0,80*144)
+        sent=b.read(p-slots_tc.BEFORE,80*144)
         state=b.read(STATE,0x1f4)
         gates={k:b.read(p+GATES+k*GATE_SIZE,GATE_SIZE) for k,*_ in walls}
         if len(state)!=0x1f4 or len(sent)!=80*144 or any(len(gate)!=GATE_SIZE for gate in gates.values()):return False
@@ -157,7 +161,7 @@ def storm(c,stop):
     sides={k:side for k,side,_,_ in walls}
     players={word(state,r) for r in (0x98,0x190)}
     sc=b.scene
-    blocked=set(stop)|players|set(c.targets)|set(c.assignments)|set(c.hidden)|set(c.relief)
+    blocked=players|set(c.targets)|set(c.assignments)|set(c.hidden)|set(c.relief)
     blocked.update(getattr(getattr(c,'sight',None),'inactive',()))
     blocked.update(getattr(c,'retiring',()))
     blocked.update(getattr(c,'plans',()))
@@ -178,15 +182,20 @@ def storm(c,stop):
                 if 2<=i<60 and i in b.units and not field_unit(i,side,records):
                     blocked.add(i)
                     forget(c,i)
-    chosen={word(sent,144*n+88):sent[144*n+136] for n in range(36)
+    # The caller keeps native formations in stop to prevent new orders.
+    # Only those free of all other exclusions can use an existing siege.
+    native_siege=native_siege-blocked
+    blocked.update(stop)
+    chosen={word(sent,144*n+88):sent[144*n+136] for n in range(60)
             if sent[144*n+120]&1 and sent[144*n+136] in gates and word(sent,144*n+88)==n}
     def aims(i):
         return set(struct.unpack_from('<2I',sent,144*i+96)) if 2<=i<60 else set()
     def centre(q):return (q[0]+.5,q[1]+.5)
     def targets(rows):return [row for row in rows if row[3]=='弩砲'] or rows
     live={k:{r[0] for r in targets(rows)} for k,_,_,rows in walls}
-    def free(i,side):
-        return (i in b.units and i in army(side) and 2<=i<60 and i not in blocked and not story_locked(c,i)
+    def free(i,side,local=False):
+        return (i in b.units and i in army(side) and 2<=i<60 and not story_locked(c,i)
+                and (i not in blocked or local and i in native_siege)
                 and i not in c.hidden and i not in c.targets and i not in c.relief
                 and i not in getattr(c,'plans',{}) and i not in getattr(c,'retiring',{})
                 and climber(b.roles.get(i)))
@@ -215,12 +224,16 @@ def storm(c,stop):
         return dist(cross,door)<=6.5
     doors={k:door for k,_,door,_ in walls}
     def allowed(i,k):
-        if k not in sides or not free(i,sides[k]) or not manual_ok(i,k):return False
+        if i in native_siege or k not in sides or not free(i,sides[k]) or not manual_ok(i,k):return False
         parent=sc.escorts.get(i)
         return (parent is None or i in c.manual or
                 parent in plans and plans[parent][2]==k and free(parent,sides[k]) and manual_ok(parent,k))
     def valid(i,k,unit,role):
-        if not allowed(i,k) or b.roles.get(i)!=role or not field_unit(i,sides[k]):return False
+        if i in native_siege:
+            if (i in c.manual or k not in sides or not free(i,sides[k],True) or chosen.get(i)!=k
+                    or i in sc.escorts or not native_gate(b,i,k,unit)):return False
+        elif not allowed(i,k):return False
+        if b.roles.get(i)!=role or not field_unit(i,sides[k]):return False
         gate=b.read(p+GATES+k*GATE_SIZE+GATE_DATA,40)
         return (len(gate)==40 and struct.unpack_from('<3I',gate)==(k,1-sides[k],sides[k])
                 and word(gate,36) in (1,2) and unit in live[k]
@@ -275,6 +288,26 @@ def storm(c,stop):
     tops={k:{n:point for n,lane in paths.items()
              if (point:=landing(gates[k],n,lane,c.storm_nodes[k],cell)) is not None}
           for k,paths in lanes.items()}
+    # Native-only is a strategic setting. A formation that SM5 already
+    # assigned to this gate can use its raised ladders without an order.
+    # Rebuild these transient assignments every sample, never lease them.
+    steering={}
+    loads=Counter()
+    for i in sorted(native_siege,key=lambda j:(-bravery(b.roles.get(j)),j)):
+        k=chosen.get(i)
+        if not tops.get(k) or not free(i,sides[k],True) or i in c.manual or i in sc.escorts:continue
+        x,z=b.units[i]
+        x0,z0,x1,z1=struct.unpack_from('<4i',gates[k],0xa10)
+        if not (x0<=1000*x<x1 and z0<=1000*z<z1):continue
+        for unit in sorted(live[k]):
+            if native_gate(b,i,k,unit):
+                # Prefer a nearby raised foot and distribute the following
+                # companies just as we do for a commander-led assault.
+                n=min(tops[k],key=lambda n:(dist((x,z),lanes[k][n][1])+.8*loads[k,n],n))
+                loads[k,n]+=1
+                steering[i]=(unit,f,k,n,'native')
+                break
+    c.native_ladders=bool(steering)
     def free_head(i,k):
         # Leave a live fight or native ladder animation alone. A primary
         # already on the wall needs an attack order, never a ground order.
@@ -285,7 +318,7 @@ def storm(c,stop):
             if (word(h,68)!=i or getattr(sc,'aliases',{}).get(model,model)!=b.roles.get(i) or model>=326
                     or not word(h,16)&1 or h[80]&7 or not 0<word(h,40)<=word(h,36)<=30
                     or i in upper or word(h,72)!=layout[i][0] or committed(b,j,h,k,c.storm_nodes[k])):return False
-            a=p-0x34fa0
+            a=p-slots_tc.BEFORE
             ai=b.read(a+0x2d00+176*j,176)
             if (len(ai)!=176 or word(ai,120)!=j or word(ai,124)!=a+144*i
                     or word(ai,128)!=999 or word(ai,136) or word(ai,152)&0x30083!=1):return False
@@ -405,7 +438,8 @@ def storm(c,stop):
             actions.append((priority,(k-c.__dict__.get('storm_next',0))%3,gap,i,k,n,unit,name,'climb' if climb else 'march'))
     # An imminent change of route must not compete with a squad waypoint.
     changing={a[3] for a in actions}
-    guide(b,plans,lanes,aims,lambda i,k,u:i not in changing and valid(i,k,u,b.roles.get(i)),tops,c.storm_nodes)
+    guide(b,{**plans,**steering},lanes,aims,
+          lambda i,k,u:i not in changing and valid(i,k,u,b.roles.get(i)),tops,c.storm_nodes)
     if f<getattr(c,'storm_dispatch',0):return False
     # Handle an arrival or a lost order first. Within the same stage/gate,
     # give stronger officers the first free ladder. Equal 勇 uses distance.
@@ -435,7 +469,7 @@ def storm(c,stop):
             from siege import MANAGERS,MANAGER,LADDER
             candidates=ways[k][1] if n is None else (n,)
             for rung in candidates:
-                r=b.read(p-0x34fa0+MANAGERS+k*MANAGER+rung*LADDER+24,4)
+                r=b.read(p-slots_tc.BEFORE+MANAGERS+k*MANAGER+rung*LADDER+24,4)
                 if len(r)==4 and r[:3]==bytes((5,k,rung)) and r[3]&3==3:return True
             return False
         try:
@@ -457,7 +491,7 @@ def storm(c,stop):
 
 
 def next_guide(c,f):
-    if not getattr(c,'storming',None):return f+ORDER_TICK
+    if not getattr(c,'storming',None) and not getattr(c,'native_ladders',False):return f+ORDER_TICK
     due=getattr(c,'storm_dispatch',0)
     return min(f+GUIDE_TICK,due) if due>f else f+GUIDE_TICK
 
@@ -477,7 +511,7 @@ def garrison(c,stop):
     if (HERE/'siege.off').is_file():return False
     try:
         p=b.roster-0x2b8
-        raw,state,sent=b.read(p+GATES,3*GATE_SIZE),b.read(STATE,0x1f4),b.read(p-0x34fa0,36*0x90)
+        raw,state,sent=b.read(p+GATES,3*GATE_SIZE),b.read(STATE,0x1f4),b.read(p-slots_tc.BEFORE,36*0x90)
     except (AttributeError,TypeError,struct.error):return False
     if len(raw)!=3*GATE_SIZE or len(state)!=0x1f4 or len(sent)!=36*0x90:return False
     def held(k):

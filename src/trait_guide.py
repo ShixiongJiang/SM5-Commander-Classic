@@ -5,6 +5,7 @@ import csv
 from personality import assault_note,ASSAULT_TRAITS,assault_duration,DATA,LABELS,tactic_lines,description,SIGNATURES,TIER,ORDER_TRAITS,OFFICER_ORDERS,GOLD
 from retreat_speed import RATE,RETREAT_RATE,HARE,FLYING,LONG,LONG_DELAY,MARCH
 from skills import SKILL_TYPES,SPECIAL_MINUTES,BASE_FIRE_CAP
+from duel_rules import special_rate
 from balance import (ESCORT_SCALE,GENERAL_HP,GENERAL_ATTACK,officer,ratings,
                      brace_chance,BRACE_CHANCE,BRACE_RECOVERY,AVOIDANCE_LIMIT)
 from specialties import WEIWU_OWN,WEIWU_MUSOU,PARRY,UNRIVALLED,UNRIVALLED_STEP,UNRIVALLED_GUARD_STEP,UNRIVALLED_BLOCK,UNRIVALLED_BLOCK_STEP,UNRIVALLED_BREAK,officer_base,effects,GUARD_MEN,GUARD_CAP
@@ -109,7 +110,9 @@ def write():
           '- 被包圍指至少三名敵將直接鎖定本人，或附近敵兵至少 20 人且達己方兩倍。死守每戰一次。同類友軍支援只取最高值。','',
           *guard_index(),
           '## 特殊技','',
-          '一般及第五級平均接戰 30 分鐘判中一次，第四級 20 分鐘，第三級 8 分鐘，第二級 6 分鐘，第一級 4 分鐘。據點火計按等級限制每次總傷害。無雙基礎機率 12%。未另加名望威力、技能樹倍率或接戰保底支援。玩家的技能樹與軍令個性分開計算。','',
+          '以智 60 為準，一般及第五級平均接戰 30 分鐘判中一次，第四級 20 分鐘，第三級 8 分鐘，第二級 6 分鐘，第一級 4 分鐘。智越高，特殊技機率增幅越大，智 100 為兩倍。名冊已計入智力，未計個性及敵軍干擾。玩家的特殊技仍由本人釋放，智力影響蓄積速度。據點火計按等級限制每次總傷害。無雙基礎機率 12%。','',
+          '## 近身交戰','',
+          '敵我武將都會在出招前觀察對手。勇高時更常主動出擊，敵方防禦時偏向重擊。對手起手攻擊時可防禦或翻滾，止步或退路不安全時不翻滾。統高的主將更常指揮身邊 2 至 4 名步兵合擊。這些士兵須已鎖定同一人並在射程內，命中仍由遊戲判定。','',
           '## 名冊','',
           f'共 {len(TIER)} 位名將。第一至第四級合計 {sum(t<=4 for t in TIER.values())} 人，第五級 {sum(t==5 for t in TIER.values())} 人。','']
     rows=[]
@@ -126,7 +129,8 @@ def write():
         rank=f'第{k}級' if k else '一般'
         skill=SKILL_TYPES[role]
         cap=f'，據點總傷害上限 {BASE_FIRE_CAP[k]}%' if skill=='火計' else ''
-        text.extend([f'### {name}　{rank}','',f'{skill}　平均接戰 {SPECIAL_MINUTES[k]} 分鐘判中一次{cap}。','',
+        minutes=round(SPECIAL_MINUTES[k]/special_rate(ratings(role)[2]),2)
+        text.extend([f'### {name}　{rank}','',f'{skill}　平均接戰 {minutes:g} 分鐘判中一次{cap}。','',
                      '**個性**','',*['- '+s for s in rules],'','**戰法**','',*['- '+s for s in lines],''])
         rows.append([role,name,rank,skill,*rules,*['']*(6-len(tags)),*lines])
     (HERE/'個性說明.md').write_text('\n'.join(text),encoding='utf-8')

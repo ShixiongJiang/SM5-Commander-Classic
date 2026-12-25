@@ -1,4 +1,5 @@
 """Player targeting options. Do not change damage, native attack locks or orders."""
+import actor_layout as slots_tc
 import ctypes as ct
 from typing import NamedTuple
 from struct import unpack_from
@@ -24,13 +25,18 @@ class Observer:
     def npc_target(self):
         """Read P1 as an opponent only. Never insert slot zero in the NPC ledger."""
         if self.target!='npc':return
+        return self.combat_target()
+
+    def combat_target(self):
+        """Validate an existing native lock in either playable targeting mode."""
+        if self.target not in ('npc','normal'):return
         f=self.field
         pair=self.proxy()
         if pair is None:return
         owner,slot=pair
         # P1's physical body is separate from the NPC pool. The native
         # decision record at slot zero exists solely as a target handle.
-        body=self.g.read(f.a-0x5e0,0x150)
+        body=self.g.read(f.a-slots_tc.GAP,0x150)
         if (not body or len(body)!=0x150 or body[:4]!=pack(0x71fa64)
                 or not body[8]&1 or body[0x38:0x3a]!=bytes(2) or body[0xe8]&0x20
                 or body[0x14c:0x150]!=pack(0x7b5898+0x7c)):return
@@ -72,9 +78,9 @@ class Observer:
         group=p+0x5020+616*slot
         if g.read(unit+32,4)!=pack(owner) or g.read(unit+48,4)!=pack(465):return False
         if g.read(group+24,8)!=pack(slot,0) or g.read(group+48,8)!=pack(465,0):return False
-        if g.read(group+68,4)!=pack(owner) or g.read(p+0x32200+20,12)!=pack(slot,0,465):return False
+        if g.read(group+68,4)!=pack(owner) or g.read(p+slots_tc.META+20,12)!=pack(slot,0,465):return False
         if ptr(g,b+88)!=owner or g.read(ai+120,8)!=pack(slot,b):return False
-        if g.read(self.base+0xfb40+56,8)!=pack(0,ai):return False
+        if g.read(self.base+slots_tc.AI+56,8)!=pack(0,ai):return False
         if g.read(f.a,4)!=pack(0x71f774) or not ptr(g,b+120)&1:return False
         region=Region()
         return bool(query(g.h,b+122,ct.byref(region),ct.sizeof(region)) and region.state==0x1000

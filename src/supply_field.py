@@ -1,4 +1,5 @@
 """Supply range, directed paths and real, engine-owned SM5 reinforcements."""
+import actor_layout as slots_tc
 from collections import Counter,deque
 from math import hypot,isfinite,pi
 import struct
@@ -317,7 +318,7 @@ def shortage(sg,b,sub):
     else:
         # A fallen general or deputy is never a soldier vacancy. Only a
         # subordinate regular squad may draw a replacement common captain.
-        if (not sub or not 350<=role<=360 or hp or actor!=150 or
+        if (not sub or not 350<=role<=360 or hp or actor!=slots_tc.EMPTY or
                 sg[b+80]&7!=(2 if count else 6) or (not count and word(sg,b+600)!=30)):return 0
     return full-count
 
@@ -348,7 +349,7 @@ def player_post(field,sg):
     if (side and not (field.scene.index==200 and side==2) or
             word(sg,a+32)!=unit or word(sg,a+48)!=465 or
             word(sg,b+24)!=j or word(sg,b+48)!=465 or word(sg,b+68)!=unit):return
-    body=field.g.read(field.a-0x5e0,0x150)
+    body=field.g.read(field.a-slots_tc.GAP,0x150)
     if (not body or len(body)!=0x150 or word(body,0)!=0x71fa64 or
             not body[8]&1 or word(body,0x14c)!=player+0x7c):return
     maximum,hp=struct.unpack_from('<ff',body,0x100)
@@ -359,7 +360,7 @@ def player_post(field,sg):
 def officer_position(sg,ab,q):
     # A visible, verified leader can stand across the base boundary
     # from the formation anchor. Retain the native coordinate precision.
-    if ab is not None and q.observed is not None and q.active&1 and 0<q.actor<150:
+    if ab is not None and q.observed is not None and q.active&1 and 0<q.actor<slots_tc.COUNT:
         x,z=struct.unpack_from('<f4xf',ab,728*q.actor+20)
         if 0<x<96000 and 0<z<96000:return x,z
     return (q.x,q.z) if q.sub else struct.unpack_from('<f4xf',sg,owner(q.owner))
@@ -414,13 +415,13 @@ def idle_slot(sg,tg,p,i,j):
     """Only a real, idle reserve or a defeated regular sub-squad may be activated."""
     b=group(j)
     a=j*176
-    return (0<j<300 and dead_reserve(sg,b) and word(sg,b+52)==150 and
+    return (0<j<300 and dead_reserve(sg,b) and word(sg,b+52)==slots_tc.EMPTY and
             word(sg,b+24)==j and word(sg,b+68)==i and
             word(sg,b+568)==word(sg,b+572)==p+b+564 and
             word(sg,b+576)==p+b+81 and word(sg,b+592)==p+b+441 and
             word(sg,b+580)==word(sg,b+596)==word(sg,b+600)==30 and
             word(sg,b+604)<30 and set(struct.unpack_from('<30I',sg,b+441))==set(range(30)) and
-            word(tg,a+120)==j and word(tg,a+124) in (0,p-0x34fa0+144*i)
+            word(tg,a+120)==j and word(tg,a+124) in (0,p-slots_tc.BEFORE+144*i)
             and not word(tg,a+152)&1)
 
 def seed(sg,tg,p,i,j,k,site,node,n,captain):
@@ -455,13 +456,13 @@ def seed(sg,tg,p,i,j,k,site,node,n,captain):
     cap=word(sg,d+64)
     if pooled>cap or mask.bit_count()!=n:return
     struct.pack_into('<II',body,16,mask,0)
-    struct.pack_into('<f11I',body,32,angle,full,n,kind,role,150,1000 if captain else 0,
+    struct.pack_into('<f11I',body,32,angle,full,n,kind,role,slots_tc.EMPTY,1000 if captain else 0,
                      pooled,cap,i,node,followers)
     body[80]=0 if captain else 2
     nav=bytearray(ai)
     nav[:80]=pos*5
     struct.pack_into('<8f',nav,80,0,0,0,1,angle,angle,angle,2*pi)
-    struct.pack_into('<13I',nav,112,0,0,j,p-0x34fa0+144*i,999,0,0,
+    struct.pack_into('<13I',nav,112,0,0,j,p-slots_tc.BEFORE+144*i,999,0,0,
                      0xffffffff,0xffffffff,0xffffffff,1,j%36,0)
     nav[164:175]=bytes([0,3,6]+[node]*5+[0]*3)
     return bytes(body),bytes(nav)
@@ -716,7 +717,7 @@ class SupplyField:
         x,z=centre(dest)
         before=nav[32:44]
         desired=struct.pack('<f',1000*x)+before[4:8]+struct.pack('<f',1000*z)
-        offscreen=not word(body,20) and word(body,52)==150
+        offscreen=not word(body,20) and word(body,52)==slots_tc.EMPTY
         cross=offscreen and node!=other and nav[169]==node
         if desired==before and not cross:return
         def current():

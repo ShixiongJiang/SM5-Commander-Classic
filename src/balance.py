@@ -170,7 +170,7 @@ def unshared_point(cmd,q):
         maximum=cmd.visible_max_hp.get(q.slot)
         return 1000./maximum if maximum else 1.
     from math import ceil
-    maximum=STANDARD_HP*cmd.stats[q.slot].hp
+    maximum=STANDARD_HP*cmd.stats[q.slot].durability*getattr(cmd,'hp_scale',1.)
     return max(1,ceil(1000./maximum-1e-8)) if maximum>0 else 1
 
 def same_deputy_model(role,model):
@@ -613,7 +613,7 @@ class Command:
             from combat_rules import frontage
             frontage(self.groups,self)
         return self.attacker_scales.get(q.slot,(1.,1.))
-    def attack_factor(self,q,stats,*,officer,role=None,am=1.):
+    def attack_factor(self,q,stats,*,officer,role=None,am=1.,member=None):
         # Callers multiply by readiness. Include it when testing the knee
         # so that the final multiplier is priced exactly once.
         if q.owner in self.withdrawing:return stats.attack*limited_attack(am)
@@ -624,7 +624,11 @@ class Command:
             power*=general
             if q.slot in self.unrivalled:power*=self.unrivalled[q.slot][1]
             elif q is getattr(self,'player_officer',None) and self.player_solo:power*=self.player_solo[1]
-        elif troop_type(q.role if role is None else role) not in RANGED:power*=melee
+        elif troop_type(q.role if role is None else role) not in RANGED:
+            if member is not None and q.slot in getattr(self,'melee_members',{}):
+                near,penalty=self.melee_members[q.slot]
+                melee=penalty if member in near else 1.
+            power*=melee
         power*=am*self.inspiration(q,officer=officer)
         if officer:
             # Preserve the actor's native normalization and own bravery,

@@ -5,13 +5,14 @@ second. No contact, no observed loss or no live escort means no extra debit.
 Both adapters must fund the officer's refund before crediting any of it
 against the correction to ordinary follower losses.
 """
+import actor_layout as slots_tc
 from unit_matchups import FIELD_KINDS
 
 
 def field_squad(q, scene):
     index = getattr(scene, 'index', None)
     return (not q.active and q.count > 0 and q.kind in FIELD_KINDS
-            and (not q.leader or q.actor==150)
+            and (not q.leader or q.actor==slots_tc.EMPTY)
             and not getattr(q, 'aux_guard', False)
             and isinstance(index, int) and 200 <= index <= 244
             and (2 <= q.owner < 36 or

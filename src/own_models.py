@@ -19,6 +19,7 @@ Each value is compared with the stock one before it is written. No code,
 file or archive is edited. An empty file named own-models.off beside this
 one turns it off.
 """
+import actor_layout as slots_tc
 import struct,json,time,traceback
 from collections import Counter
 from campaign import HERE,INDEX,identify,read_record,scenes,pack,name
@@ -549,7 +550,7 @@ class OwnModels:
             return
         raw=g.read(0x75d490,12)
         p,state,a=struct.unpack('<3I',raw) if len(raw)==12 else (0,0,0)
-        sc=identify(g,p+0xc7320) if p>=0x1000000 and a==p-0x34fa0 and state==STATE else None
+        sc=identify(g,p+slots_tc.STAGE) if p>=0x1000000 and a==p-slots_tc.BEFORE and state==STATE else None
         off=(HERE/'own-models.off').exists() or (HERE/'combat.off').exists()
         wanted={alias:role for role,alias in sc.models.items()
                 if 0<=role<41 and alias not in BODY_IDS} if sc and not off else {}
@@ -570,7 +571,7 @@ class OwnModels:
         if self.fresh:
             self.fresh=False
             self.adopt(g,requests)
-        opening=bool(sc) and g.read(FRAME,4)==pack(0) and g.read(p+0x35194,4)==pack(150)
+        opening=bool(sc) and g.read(FRAME,4)==pack(0) and g.read(p+0x35194,4)==pack(slots_tc.COUNT)
         if not opening or not (wanted or pairs or requests):
             if not self.reset_gear(g):return
             self.restore(g)
@@ -599,7 +600,7 @@ class OwnModels:
         room=min(slots-SPARE-len(bodies),SKIN_SLOTS-SPARE_SKINS-skins,PAIRS-SPARE_PAIRS-listed,LIMIT-own)
         def still():
             return (g.read(BODIES,16)==head and g.read(0x75d490,12)==raw and g.read(FRAME,4)==pack(0)
-                    and g.read(p+0x35194,4)==pack(150) and g.read(p+0xc7320,92)==sc.raw[:92])
+                    and g.read(p+0x35194,4)==pack(slots_tc.COUNT) and g.read(p+slots_tc.STAGE,92)==sc.raw[:92])
         done=[]
         for alias,role in rest[:max(0,room)]:
             body=self.usual(alias)

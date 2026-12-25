@@ -11,6 +11,7 @@ from deployment import saved_plans,body_pool,NATIVE_SLOTS,BODY_IDS,WALLS,OWN_LIM
 from personality import SIGNATURES,LABELS,TIER,description
 import adviser_ui
 import player_options
+import crowd_setting
 from functools import lru_cache
 from copy import deepcopy
 from math import ceil
@@ -699,6 +700,7 @@ class Editor:
                  self.open_player_options,size=13)
     def open_player_options(self):
         self.player_settings=player_options.load()
+        self.screen_count=crowd_setting.selected(HERE)
         self.player_feedback=''
         self.chooser='player_options'
         self._drag=None
@@ -712,38 +714,51 @@ class Editor:
             return
         self.player_settings=options
         self.player_feedback='已儲存'
+    def set_screen_count(self,count):
+        try:crowd_setting.save(HERE,count)
+        except OSError:
+            self.player_feedback='未儲存。請檢查軍令資料夾的寫入權限。'
+            return
+        self.screen_count=count
+        self.player_feedback='同屏上限已儲存，重新啟動遊戲後生效。'
     def player_options_panel(self):
         h=self.host
         opt=self.player_settings
         h.text(17,67,'主角設定',18,GOLD,True)
         h.text(120,67,'單人模式下，主角的體力、攻擊與防禦依所選武將的能力及個性計算。',14,SOFT)
-        h.box(14,89,733,91,'#15282d',LINE)
-        h.text(32,105,'敵軍選擇目標',15,TEAL,True)
+        h.box(14,86,733,78,'#15282d',LINE)
+        h.text(32,99,'敵軍選擇目標',15,TEAL,True)
         for j,(key,label) in enumerate(PLAYER_TARGETS.items()):
-            self.btn(32+234*j,119,227,32,label,lambda k=key:self.set_player_option(target=k),
+            self.btn(32+234*j,111,227,28,label,lambda k=key:self.set_player_option(target=k),
                      selected=key==opt.target,size=15)
         detail={'normal':'敵軍依照原版規則選擇目標，也可主動追擊玩家。',
                 'npc':'敵軍選擇附近目標時，對玩家和其他武將採用相同的距離規則，不會優先鎖定或刻意避開玩家。',
                 'ignore':'敵軍搜尋目標時略過玩家。波及玩家的攻擊仍依下方設定結算。'}
-        h.text(32,166,detail[opt.target],13,TEXT)
-        h.box(14,187,733,91,'#15282d',LINE)
-        h.text(32,203,'主角受傷',15,TEAL,True)
+        h.text(32,152,detail[opt.target],13,TEXT)
+        h.box(14,169,733,78,'#15282d',LINE)
+        h.text(32,182,'主角受傷',15,TEAL,True)
         for j,(key,label) in enumerate(PLAYER_DAMAGE.items()):
-            self.btn(32+351*j,217,344,32,label,lambda k=key:self.set_player_option(damage=k),
+            self.btn(32+351*j,194,344,28,label,lambda k=key:self.set_player_option(damage=k),
                      selected=key==opt.damage,size=15)
-        h.text(32,264,'近戰、箭矢和範圍攻擊命中時正常扣血。' if opt.damage else '主角免受攻擊傷害。敵軍是否鎖定主角由上方設定決定。',13,TEXT)
-        h.box(14,285,733,91,'#15282d',LINE)
+        h.text(32,235,'近戰、箭矢和範圍攻擊命中時正常扣血。' if opt.damage else '主角免受攻擊傷害。敵軍是否鎖定主角由上方設定決定。',13,TEXT)
+        h.box(14,252,733,78,'#15282d',LINE)
         for x,field,title,labels in ((32,'speed','跑步與空中移動',('原版速度','加快移動')),
                                      (383,'jump','跳躍高度',('原版跳躍','提高跳躍'))):
-            h.text(x,301,title,15,TEAL,True)
+            h.text(x,265,title,15,TEAL,True)
             for value,label in zip((False,True),labels):
-                self.btn(x+175*value,315,169,32,label,
+                self.btn(x+175*value,277,169,28,label,
                          lambda k=field,v=value:self.set_player_option(**{k:v}),
                          selected=getattr(opt,field)==value,size=15)
-        h.text(32,362,'戰鬥中按 F8 可暫停或恢復已啟用的移動與跳躍強化。',13,TEXT)
+        h.text(32,318,'戰鬥中按 F8 可暫停或恢復已啟用的移動與跳躍強化。',13,TEXT)
+        h.box(14,335,733,45,'#15282d',LINE)
+        h.text(32,357,'同屏人數上限',15,TEAL,True)
+        for j,count in enumerate((150,300)):
+            self.btn(145+j*89,343,82,29,str(count)+' 人',lambda n=count:self.set_screen_count(n),
+                     selected=count==self.screen_count,size=14)
+        h.text(336,357,'重啟遊戲後生效。300 人模式異常退出後回退至 150 人。',13,TEXT)
         saved=self.player_feedback
         h.text(17,395,'所有劇本共用。點選即儲存，下場戰鬥生效。',13,SOFT)
-        if saved:h.text(746,395,saved,13,TEAL if saved=='已儲存' else RED,True,'e')
+        if saved:h.text(746,395,saved,13,RED if saved.startswith('未') else TEAL,True,'e')
     def troops(self):
         h=self.host
         i=self.commander

@@ -1,5 +1,6 @@
 """Read-only identification of the local player's native SM5 Musou windup."""
 from struct import Struct,error
+import actor_layout as layout
 
 _WORD=Struct('<I')
 _LIFE=Struct('<ff')
@@ -38,7 +39,7 @@ def _snapshot(read,actor):
 def player_charge(field):
     """Return (player actor, current descriptor) or None. Never modify either."""
     try:
-        actor=field.a-0x5e0
+        actor=field.a-layout.GAP
         # One cheap motion read for the ordinary, non-charging case. Some
         # offline NPC fixtures do not map the separate player table at all.
         if field.g.read(actor+0x58,4)!=_WINDUP or not field.good():return None

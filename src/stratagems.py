@@ -96,7 +96,9 @@ def ally_in_reach(scene,groups,leaders,who,gates,ownership,exclude=(),*,affiliat
         if (q.team!=who.team or sides.get(q.owner,q.team)!=team or not q.count or q.owner==who.owner or q.owner in exclude or
                 q.owner in attached):continue
         if q.owner<60:
-            if q.owner not in leaders:continue
+            chief=leaders.get(q.owner)
+            if (not chief or chief.team!=who.team or not chief.count
+                    or chief.observed is not None and chief.observed<=0):continue
         elif q.owner-60 not in held:continue
         gap=dist(location(who),location(q))
         if gap<=RANGE:rows.append((gap,q.slot,q))
@@ -175,24 +177,29 @@ class Stratagems:
                 d=next((q for q in groups.values() if q.owner==i and q.count and q.team==r['team']),None)
             if (not d or i in confused or i in players or not r['start']<=frame<r['end']
                     or (r.get('rival_cast') and not rivals) or
+                    r.get('command_side',sides.get(i,d.team))!=sides.get(i,d.team) or
                     d.team!=r['team'] or i<60 and d.role!=r['role']):
                 self.active.pop(i)
+                self.scan.pop(i,None)
                 continue
             if r['kind']=='挑釁':
                 a=leaders.get(r['source'])
                 if not eligible(a) or a.role!=r['source_role'] or not hostile(a,d):self.active.pop(i)
             elif r['kind']=='離間':
-                # Keep pursuing the same victim while it lives. Check the nearest
-                # actual squad of that formation, including when a base changes hands.
+                # Keep a close victim stable. If it moves away, recheck the
+                # route and nearer allies. Lost contacts retarget at once.
                 t=r['target']
                 v=min((q for q in groups.values() if q.owner==t and q.count and q.team==d.team
+                       and t not in players and t not in concealed and t!=i
                        and sides.get(t,q.team)==sides.get(i,d.team)
                        and (t in leaders if t<60 else ownership.get(t-60)==d.team)),
                       key=lambda q:dist(location(q),location(d)),default=None)
-                if v and t<60 and leaders[t].role!=r['target_role']:v=None
-                if not v and self.scan.get(i,0)<=frame:
-                    v=ally_in_reach(scene,groups,leaders,d,gates,ownership,players,affiliations=sides)
-                    self.scan[i]=frame+FPS
+                if v and t<60 and (leaders[t].role!=r['target_role'] or not leaders[t].count
+                        or leaders[t].observed is not None and leaders[t].observed<=0):v=None
+                if (not v and t>=0 or self.scan.get(i,0)<=frame):
+                    v=ally_in_reach(scene,groups,leaders,d,gates,ownership,
+                                   set(players).union(concealed),affiliations=sides)
+                    self.scan[i]=frame+FPS//4
                 if v:
                     aim(r,d,v)
                     if v.owner in leaders:r['target_role']=leaders[v.owner].role
@@ -224,7 +231,8 @@ class Stratagems:
             if not (sight.observer(j,observer_side=sides.get(i,a.team)) if sides else sight.observer(j)):continue
             held={b for b,t in ownership.items() if sides.get(60+b,t)==sides.get(j,d.team)}
             if kind=='離間':
-                v=ally_in_reach(scene,groups,leaders,d,gates,ownership,players,affiliations=sides)
+                v=ally_in_reach(scene,groups,leaders,d,gates,ownership,
+                               set(players).union(concealed),affiliations=sides)
                 if not v:
                     self.notice['text']=title+'，附近無可攻擊的友軍或據點'
                     continue

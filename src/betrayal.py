@@ -4,6 +4,7 @@ SM5 filters hits between members of the same army. Keep that army identity
 intact and feed verified contacts to the existing guarded HP settlement.
 Movement and selection of the friendly formation belong to the order layer.
 """
+import actor_layout as slots_tc
 from collections import defaultdict
 from dataclasses import dataclass
 from math import hypot, isclose
@@ -21,6 +22,7 @@ class Strike:
     target: int
     officer_damage: float = 0.
     soldier_damage: float = 0.
+    affected: int = -1
     betrayal = True
     fire_site = None
 
@@ -35,9 +37,9 @@ def _officer_hp(q):
     if not is_officer(q):
         return 0
     if q.active & 1:
-        return q.observed if (0 < q.actor < 150 and q.observed is not None
+        return q.observed if (0 < q.actor < slots_tc.COUNT and q.observed is not None
                               and 0 < q.observed <= 1000) else 0
-    return q.hp if q.actor == 150 and q.observed is None else 0
+    return q.hp if q.actor == slots_tc.EMPTY and q.observed is None else 0
 
 
 def _soldiers(q):
@@ -61,11 +63,12 @@ def _nearest(a, candidates, cmd, gates):
 
 
 class Betrayal:
-    """Require one continuous second of contact for each attacking squad."""
+    """Share one attack clock across all opponents of a squad."""
 
     def __init__(self):
         self.last = None
         self.contact = {}
+        self.cooldown = {}
         self.strikes = []
         self.rounding = {}
 
@@ -86,65 +89,116 @@ class Betrayal:
         self.rounding[key] = contacts, strike, expected, damage - expected / count
         return damage
 
-    def step(self, frame, groups, cmd, skills, gates, morale, targets, *, native_hits=()):
-        """Run after real skills. Targets maps an affected owner to a friendly owner."""
-        prior = self.contact if self.last is not None and 0 <= frame - self.last <= 2 * FPS else {}
+    def plan(self, groups, cmd, skills, gates, targets, *, players=(), native_hits=()):
+        """One legal opponent per squad, never an army or ownership change.
+
+        The controlled side actively seeks a friendly victim. Any independent
+        ally in reach may return fire, even if a different ally was selected.
+        Do not displace a nearer enemy or a forced target with a free hit.
+        """
+        if not targets:
+            return {}
+        linked = followers(cmd.scene)
+        sides = getattr(cmd, 'affiliations', None) or {}
+        controls = getattr(cmd, 'controls', {})
+        excluded = set(players) | set(cmd.concealed) | {0, 1}
+        by_owner = defaultdict(list)
+        leaders = {}
+        for q in groups.values():
+            i = linked.get(q.owner, q.owner)
+            if (q.owner in excluded or i in excluded or not q.count
+                    or is_officer(q) and not _officer_hp(q)):
+                continue
+            by_owner[i].append(q)
+            direct = i in cmd.direct and q.leader and not is_officer(q) and _soldiers(q)
+            if i == q.owner and not q.sub and (_officer_hp(q) or direct):
+                leaders[i] = q
+        afflicted = {i for i in targets if i in leaders and i not in linked and targets[i]!=i}
+        if not afflicted:
+            return {}
+        def side(q):
+            owner = linked.get(q.owner, q.owner)
+            return q.team, sides.get(owner, q.team)
+
+        def payable(q):
+            return q.slot not in skills.shield and (_officer_hp(q)>11 or _soldiers(q))
+
+        def available(q):
+            return (q.slot not in native_hits and q.slot not in skills.shield
+                    and not skills.report.get(q.slot, {}).get('phase')
+                    and not cmd.locked(q) and q.owner not in cmd.withdrawing
+                    and q.owner not in cmd.retreat_preparing)
+
+        result = {}
+        insurgents = [q for i in afflicted for q in by_owner[i]
+                      if side(q)==side(leaders[i]) and payable(q)]
+        for i, squads in by_owner.items():
+            chief = leaders.get(i)
+            base = 60 <= i < 80
+            if not base and (not chief or not available(chief)):
+                continue
+            affected = i in afflicted
+            if affected:
+                t = targets[i]
+                if i == t or not (t in leaders or 60 <= t < 80):
+                    continue
+                candidates = [d for d in by_owner.get(t, ()) if payable(d) and
+                              side(d)==side(chief) and (t not in leaders or side(d)==side(leaders[t]))]
+            else:
+                # Confusion and forced marches block attacks. 止步 still lets
+                # a stationary unit fight. Protect active scripted missions.
+                if (controls.get(i, {}).get('kind') not in (None, '止步')
+                        or i in getattr(getattr(cmd, 'focus', None), 'missions', ())):
+                    continue
+                candidates = insurgents
+            if not candidates:
+                continue
+            for a in squads:
+                if (not available(a) or chief and side(a)!=side(chief)
+                        or affected and targets.get(a.owner)!=targets[i]
+                        or not (_officer_hp(a) if is_officer(a) else _soldiers(a))):
+                    continue
+                if not affected and (a.owner in getattr(cmd, 'no_attack', ())
+                                     or a.slot in getattr(getattr(cmd, 'focus', None), 'units', {})):
+                    continue
+                d = _nearest(a, (v for v in candidates if side(v)==side(a)), cmd, gates)
+                if not d:
+                    continue
+                current = groups.get(a.target)
+                if (not affected and current and current.count and side(current)!=side(a)
+                        and hypot(current.x-a.x,current.z-a.z)<=hypot(d.x-a.x,d.z-a.z)
+                        and _nearest(a, (current,), cmd, gates)):
+                    continue
+                result[a.slot] = d.slot
+        return result
+
+    def step(self, frame, groups, cmd, skills, gates, morale, targets, *, native_hits=(), planned=None):
+        """First valid contact attacks immediately. Switching cannot refresh a swing."""
+        monotonic = self.last is not None and 0 <= frame - self.last <= 2 * FPS
         self.last, self.contact, self.strikes = frame, {}, []
-        if not prior or not targets:
+        self.cooldown = {k:f for k,f in self.cooldown.items() if monotonic and targets and f>frame}
+        if not monotonic or not targets:
             self.rounding.clear()
         if not targets:
             return
-        by_owner = defaultdict(list)
-        leaders = {}
+        if planned is None:
+            planned = self.plan(groups, cmd, skills, gates, targets, native_hits=native_hits)
         linked = followers(cmd.scene)
-        for q in groups.values():
-            # Field.tick supplies observed HP only after matching the live
-            # actor and formation. A half-loaded officer cannot carry contact.
-            if q.count <= 0 or (is_officer(q) and not _officer_hp(q)):
-                continue
-            by_owner[q.owner].append(q)
-            # Some editor formations are headed by an ordinary soldier.
-            direct = q.owner in cmd.direct and q.leader and not is_officer(q) and _soldiers(q)
-            if not q.sub and (_officer_hp(q) > 0 or direct):
-                leaders[q.owner] = q
-
         due = defaultdict(list)
         links = {}
-        for owner, target in targets.items():
-            # Overflow squads have their own owner slots but inherit only
-            # the current order of their still-living primary formation.
-            parent = linked.get(owner, owner)
-            if parent != owner and targets.get(parent) != target:
+        for j, dest in planned.items():
+            a, d = groups[j], groups[dest]
+            if (j in skills.shield or dest in skills.shield or skills.report.get(j, {}).get('phase')
+                    or j in native_hits or cmd.locked(a)):
                 continue
-            chief, other = leaders.get(parent), leaders.get(target)
-            if (not chief or linked.get(target, target) == parent or target in cmd.concealed or
-                    owner in cmd.withdrawing or owner in cmd.retreat_preparing or
-                    parent in cmd.withdrawing or parent in cmd.retreat_preparing or
-                    cmd.locked(chief) or chief.slot in skills.shield or
-                    skills.report.get(chief.slot, {}).get('phase')):
-                continue
-            if not 60 <= target < 80 and (not other or other.team != chief.team):
-                continue
-            candidates = [d for d in by_owner[target] if d.team == chief.team
-                          and d.slot not in skills.shield and (_officer_hp(d) > 11 or _soldiers(d))]
-            if not candidates:
-                continue
-            for a in by_owner[owner]:
-                if (a.team != chief.team or a.target >= 0 or a.slot in native_hits or cmd.locked(a) or
-                        a.slot in skills.shield or skills.report.get(a.slot, {}).get('phase') or
-                        not (_officer_hp(a) > 0 if is_officer(a) else _soldiers(a))):
-                    continue
-                d = _nearest(a, candidates, cmd, gates)
-                if not d:
-                    continue
-                key = (_identity(chief), _identity(a), _identity(other) if other else None, _identity(d))
-                ready = prior.get(key, frame + FPS)
-                if frame >= ready:
-                    due[d.slot].append(a)
-                    links[a.slot] = key
-                    # No catch-up damage after a long frame or a blocked strike.
-                    ready = frame + FPS
-                self.contact[key] = ready
+            unit = _identity(a)
+            key = unit, _identity(d)
+            ready = self.cooldown.get(unit, frame)
+            if frame >= ready:
+                due[dest].append(a)
+                links[j] = key
+                ready = self.cooldown[unit] = frame + FPS
+            self.contact[key] = ready
 
         # A break in contact, including a changed officer in a reused slot,
         # also resets the residual before an identical contact can restart.
@@ -176,7 +230,9 @@ class Betrayal:
             raw = 15. * power / REFERENCE
             if raw <= 0:
                 continue
-            strike = Strike(tuple(a.slot for a in attackers), slot)
+            origin = linked.get(attackers[0].owner, attackers[0].owner)
+            affected = origin if origin in targets else linked.get(d.owner,d.owner)
+            strike = Strike(tuple(a.slot for a in attackers), slot, affected=affected)
             contacts = tuple(links[i] for i in sorted(strike.sources))
             self.strikes.append(strike)
             source = strike.sources[0]

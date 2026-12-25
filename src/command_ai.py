@@ -1,4 +1,5 @@
 """F6 / F7 orders and automatic plans for native single-player formations."""
+import actor_layout as slots_tc
 from orders import *
 import fancheng_defense
 from factions import opponents_of, enemies_bases, cpu_side, rivals
@@ -13,7 +14,7 @@ import strategy_orders
 import capture_recheck
 import march_contact
 import guard_routing
-from vision import MELEE,clear_path,ranges,FORTS_OFFSET,FORT_SIZE,public_commander
+from vision import MELEE,clear_path,ranges,FORTS_OFFSET,FORT_SIZE,revealed_unit
 from base_recovery import retreat_owners
 from field_orders import IDLE_RADIUS,WAIT as GUARD_WAIT,PREPARE,assault_origin
 from personality import order_trait,outdoor_assault
@@ -62,6 +63,7 @@ class Controller:
         self.busy=set()
         self.stagger={}
         self.controls={}
+        self.intercepts={}
         self.forced={}
         self.releasing={}
         self.refresh_after=0
@@ -153,7 +155,7 @@ class Controller:
     def sync_story_control(self):
         if self.story_control:self.story_control.sync(self)
         castle=getattr(self.b,'fan_defense',None)
-        if castle:castle.update(self.b,self.b.start-0xc7320,self.b.frame)
+        if castle:castle.update(self.b,self.b.start-slots_tc.STAGE,self.b.frame)
     def order_allowed(self,side,i=None,cost=1):
         if i in self.stagger or self.story_block(i):return False
         if self.points is None:return True
@@ -237,7 +239,7 @@ class Controller:
         if not self.mass_enabled(side):return ()
         b=self.b
         troops=(('敵將',i) for i in hostile_army(b,side) if 2<=i<60 and i in b.units
-                 and (i not in self.hidden or public_commander(self,i,side)) and b.roles.get(i) is not None
+                 and i not in self.hidden and b.roles.get(i) is not None
                 and self.identities.get(i)==b.roles.get(i) and self.visible(i,side))
         posts=(('攻城',j) for j in FORTS if j in enemies_bases(b,side))
         return (*troops,*posts)
@@ -481,14 +483,14 @@ class Controller:
         if i not in self.b.units:return False
         if i in army(side):return True
         if i not in hostile_army(self.b,side):return False
-        if public_commander(self,i,side):return True
         if i in self.hidden:return False
+        if revealed_unit(self,i,side):return True
         if not self.frame or not hasattr(self.b,'sight'):return True
         return bool(self.sight and (self.sight.observer(i,observer_side=side) if three_way(self.b) else self.sight.observer(i)))
     def map_position(self,i,side):
         if not self.visible(i,side):return None
         if i in hostile_army(self.b,side) and self.frame and self.sight:
-            public=public_commander(self,i,side)
+            public=revealed_unit(self,i,side)
             if public:return public.x,public.z
             return self.sight.location(i,observer_side=side) if three_way(self.b) else self.sight.location(i)
         return self.b.units.get(i)
@@ -681,6 +683,7 @@ class Controller:
                 self.news=shortname(i)+' 的目標已離場'
     def enqueue(self,i,cmd,label,after=None,extras=None,wake=False,front=False,base=None):
         if i in self.stagger or self.story_block(i):return
+        if self.intercepts.pop(i,None):self.forced.pop(i,None)
         name=shortname(i)
         self.capture_checks.pop(i,None)
         self.marches.pop(i,None)
@@ -723,6 +726,7 @@ class Controller:
                     and opponents_of(b,side)
                     and self.points is not None and i not in self.manual,'電腦指揮未啟用')
         billed=paid or not automatic
+        counter=None
         if kind=='解除隱藏':
             require(self.hiding(i),'此隊未隱藏')
             if billed:require(self.order_allowed(side),'軍令不足')
@@ -739,13 +743,18 @@ class Controller:
             require(target in self.retreat_sites(side,live or self.status),'目的地交戰中或已易手，請另選據點')
             require(self.can_redirect(i,target),'已在撤往此據點')
         elif kind in ('敵將','護衛'):
-            require(target in b.units and target!=i and (target not in self.hidden or
-                    kind=='敵將' and public_commander(self,target,side)),'請選擇在場的目標')
-            require(target in (hostile_army(b,side) if kind=='敵將' else army(side)),'目標無效')
-            if kind=='敵將':require(self.visible(target,side),'目標不在視野內')
-            else:require(not self.guarding(target,side),'目標正在護衛其他部隊，請另選友軍')
-            cmd=attack(i,target) if kind=='敵將' else escort(i,target)
-            label=('攻' if kind=='敵將' else '護')+shortname(target)
+            require(target in b.units and target!=i and target not in self.hidden,'請選擇在場的目標')
+            if kind=='敵將' and target in army(side):
+                require(not automatic,'目標無效')
+                counter=strategy_orders.intercept(self,i,side,target,live)
+                cmd=counter.command
+                label='迎擊'+shortname(target)
+            else:
+                require(target in (hostile_army(b,side) if kind=='敵將' else army(side)),'目標無效')
+                if kind=='敵將':require(self.visible(target,side),'目標不在視野內')
+                else:require(not self.guarding(target,side),'目標正在護衛其他部隊，請另選友軍')
+                cmd=attack(i,target) if kind=='敵將' else escort(i,target)
+                label=('攻' if kind=='敵將' else '護')+shortname(target)
         elif kind=='突擊準備':
             reason=self.prepare_block(i)
             require(not reason,reason)
@@ -803,7 +812,7 @@ class Controller:
         if kind=='撤退':
             from retreat_control import begin_retreat
             begin_retreat(self,i,target)
-        else:self.enqueue(i,cmd,label)
+        else:self.enqueue(i,cmd,label,after=counter)
         if self.points:
             self.points.reconcile(self.jobs)
             if billed:self.points.reserve(next(job for job in self.jobs if job[0]==i),(kind,target))
@@ -816,6 +825,7 @@ class Controller:
         ready=self.jobs[0]
         cpu=commander_for(self,ready[0])
         i,cmd,text,after,extra,wake,owner,goal,side,base=ready
+        counter=isinstance(after,strategy_orders.Intercept)
         provisional=base is not None and cmd[3]==5
         batch=self.points.holds.get(id(ready)) if self.points else None
         total_attack=bool(batch and batch[1] and batch[1][0]=='總攻')
@@ -841,6 +851,7 @@ class Controller:
         def still_valid():
             nonlocal lost_route,deferred
             if self.story_block(i) or unsafe(self.status):return False
+            if counter and not after.valid(self.status):return False
             if i in self.stagger or blocked() or observer_order():return False
             if not strategy_orders.hold_valid(self,ready):return False
             if total_attack and (self._cannot_attack(i,self.status) or
@@ -890,12 +901,14 @@ class Controller:
                     and not (three_way(b) and cmd[3]==6 and cmd[7] not in bases_for(b,side)))
         def dispatchable():
             if self.story_control and self.story_control.reason(b,i,force=True):return False
+            current=self.status
             if isinstance(b,Bridge):
                 current=combat_status(b)
                 if unsafe(current,handoff=True):return False
                 if strategy_orders.blocked(self,current,i):return False
                 if total_attack and (self._cannot_attack(i,current)
                         or side==1 and current.get('war',{}).get('mode')=='人機'):return False
+            if counter and not after.valid(current,handoff=True):return False
             return still_valid()
         if not still_valid() or b.issue(i,cmd,text,extra,wake,check=dispatchable) is False:
             if self.story_control and i in self.story_control.locks:
@@ -926,7 +939,7 @@ class Controller:
             for commander in (self.offensive,self.yellow_offensive):
                 if commander and getattr(commander,'pending',None) and commander.pending[0] is ready:
                     commander.pending=None
-            if observer_order() or total_attack:
+            if observer_order() or total_attack or counter:
                 self.manual.discard(i)
                 self.storm_intent.pop(i,None)
             if self.points:self.points.reconcile(self.jobs)
@@ -1103,6 +1116,8 @@ class Controller:
         castle=getattr(b,'fan_defense',None)
         if castle:castle.recall(self)
         strategy_orders.drive(self,combat_status)
+        from wall_defense import intercept
+        intercept(self,combat_status)
         # Let a local 莽撞 pursuit retain its original route before either
         # computer commander considers buying a separate named attack.
         routed=bool(getattr(self.sight,'withdrawing',()))

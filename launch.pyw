@@ -23,6 +23,11 @@ def restore():
         except PermissionError:time.sleep(.5)
     raise RuntimeError('遊戲仍在使用戰役資料。請在退出後重新開啟軍令以還原。')
 def main():
+    # A worker layout never carries across launches, including restarts from
+    # the editor. The trial runs only when this launcher opens a new game.
+    os.environ.pop('SM5_ACTOR_SESSION',None)
+    os.environ.pop('SM5_CROWD_RENEW',None)
+    monitor=None
     local=ROOT/'SM5_WIN.exe'
     # When the volume has 8.3 names, use the verified short path on
     # systems where the legacy game cannot open Unicode asset paths.
@@ -48,10 +53,20 @@ def main():
         if not findgame():
             changed=classic_setup.activate()
             try:
+                trial=None
+                try:
+                    import crowd_setting
+                    if crowd_setting.prepare(HERE):
+                        from crowd_restart import start as trial
+                except Exception:
+                    report('Crowd setup unavailable. Original 150 active. '+traceback.format_exc())
+                started=time.time_ns()
                 os.startfile(str(game),'open',cwd=str(game.parent))
+                if trial:monitor=trial(started,report)
             except Exception:
                 if changed:restore()
                 raise
+    workers_ready=False
     try:
         for program in ('menu.pyw','formation.pyw','officer_names.py','player_mobility.py'):
             args=['--edit'] if program=='menu.pyw' and '--edit' in sys.argv and not changed and running else []
@@ -60,12 +75,18 @@ def main():
             background=program in ('officer_names.py','player_mobility.py')
             subprocess.Popen([sys.executable,'-E','-B',str(SRC/program),*args],
                              cwd=str(HERE),creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS if background else 0)
+        workers_ready=True
     finally:
+        # Keep the SM5 handle until exit even with no campaign edits.
+        # The 300 flag stays consumed unless this game returns zero.
+        if monitor:
+            monitor.finish(report,workers_ready)
         if changed:
             report('Deployment rows verified '+str(changed))
-            for _ in range(180):
-                if findgame():break
-                time.sleep(.5)
+            if not monitor:
+                for _ in range(180):
+                    if findgame():break
+                    time.sleep(.5)
             while findgame():time.sleep(1.)
             restore()
             report('Restored original deployment rows')

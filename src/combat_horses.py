@@ -1,4 +1,5 @@
 """Keep combat on foot and let AI Guan Yu retry native mounting on the march."""
+import actor_layout as slots_tc
 from struct import Struct
 from balance import is_general
 
@@ -6,7 +7,7 @@ U=Struct('<I')
 H=Struct('<H')
 LINK=Struct('<II')
 POSITION=Struct('<3f')
-ACTORS=0xfb40
+ACTORS=slots_tc.AI
 HORSES=0x14fa0
 STRIDE=112
 FLAGS=0x64
@@ -62,7 +63,7 @@ def fighting(field,groups,q,npc):
     pool=field.ai-0x2d00+ACTORS
     for address in set(LINK.unpack_from(npc,72)):
         index,remainder=divmod(address-pool,144)
-        if remainder or not 0<=index<150:continue
+        if remainder or not 0<=index<slots_tc.COUNT:continue
         other=field.g.read(address,144)
         if not other or len(other)!=144 or not other[128]&1:continue
         actor,ptr=LINK.unpack_from(other,56)
@@ -76,7 +77,7 @@ def fighting(field,groups,q,npc):
     return False
 
 def update(field,actors,groups,slot,q,ident,frame,cmd,prior,ab):
-    if not (is_general(q) and q.actor==slot and 1<=slot<150):return False
+    if not (is_general(q) and q.actor==slot and 1<=slot<slots_tc.COUNT):return False
     npc=actors[144*slot:144*slot+144]
     if not npc_link(npc,slot,field.ai+176*q.slot):return False
     index=npc[139]
@@ -86,7 +87,7 @@ def update(field,actors,groups,slot,q,ident,frame,cmd,prior,ab):
     # A follow request is not proof of a ride. Record the last frame with
     # reciprocal body links so the next replay can distinguish the two.
     if q.role==GUAN_YU and ab and len(ab)>=728*(slot+1):
-        body=field.a-0x1410+0x30d00+index*0x318
+        body=field.a-slots_tc.BODY+0x30d00+index*0x318
         if U.unpack_from(ab,728*slot+0x26c)[0]==body:
             last=field.tempo_totals.get('guanyu_mounted_frame',-60)
             if frame-last>=60 and field.g.read(body+0x2f8,4)==U.pack(field.a+728*slot):
@@ -116,7 +117,7 @@ def address(field,key,old,new,retry=False):
     root=field.ai-0x2d00
     read=field.g.read
     secondary=read(0x7b5898+0x190,4)
-    if not (0<=index<100 and 1<=slot<150 and q.actor==slot and is_general(q)
+    if not (0<=index<100 and 1<=slot<slots_tc.COUNT and q.actor==slot and is_general(q)
             and ident[:2]==(q.slot,0) and q.active&1
             and secondary and len(secondary)==4 and secondary!=U.pack(q.owner)
             and field.good() and read(0x75d498,4)==U.pack(root)
@@ -129,9 +130,9 @@ def address(field,key,old,new,retry=False):
         if (ident[2]!=GUAN_YU or not marching(field,q,npc)
                 or not close_enough(npc,read(horse,12))):return None
     elif not fighting(field,groups,q,npc):return None
-    body=field.a-0x1410+0x30d00+index*0x318
+    body=field.a-slots_tc.BODY+0x30d00+index*0x318
     if (read(field.a+728*slot+0x26c,4)!=bytes(4) or
-            read(body+0x38,2)!=H.pack(150+index) or
+            read(body+0x38,2)!=H.pack(slots_tc.COUNT+index) or
             read(body+0x308,2)!=H.pack(ident[2]) or
             read(body+0x2f8,4)!=bytes(4)):return None
     state=read(horse+72,32)

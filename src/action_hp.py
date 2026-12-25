@@ -1,4 +1,5 @@
 """Read only settled officer HP. All counters use 1000 units per full bar."""
+import actor_layout as slots_tc
 from dataclasses import dataclass
 from math import isfinite
 from struct import Struct
@@ -58,7 +59,7 @@ class _Officer:
 
 
 def _observed(q):
-    value = q.observed if q.active & 1 else q.hp if q.actor == 150 else None
+    value = q.observed if q.active & 1 else q.hp if q.actor == slots_tc.EMPTY else None
     if value is not None and 0 < value <= 1000 and isfinite(value):
         return value
 
@@ -91,7 +92,7 @@ def _confirmed(field, sg, p):
     live, shown, slot, sub, model, actor, hp, owner = _SQUAD.unpack_from(sg, b + 16)
     return (slot == p.slot and sub == p.sub and owner == p.owner
             and aliases.get(model, model) == p.role
-            and not (live | shown) & 1 and actor == 150 and hp == 0
+            and not (live | shown) & 1 and actor == slots_tc.EMPTY and hp == 0
             and sg[b + 80] & 7 in (2, 6))
 
 

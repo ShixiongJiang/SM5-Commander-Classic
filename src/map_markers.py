@@ -258,7 +258,6 @@ class PassiveLayer:
 
 
 class Minimap(PassiveLayer):
-    rocks=None
     def __init__(self,parent):
         super().__init__(parent)
         self.fog=NativeFog()
@@ -268,12 +267,6 @@ class Minimap(PassiveLayer):
         self.fire_item=None
     def battle(self,rect,b,ctrl,side,fire=None):
         self.fog.update(b,ctrl,side)
-        effects=getattr(ctrl,'status',{}).get('trap_effects',{})
-        if any(row.get('rock_at') for row in effects.values()):
-            from rockfall_view import Rockfall
-            if not self.rocks:self.rocks=Rockfall(self.window.master)
-            self.rocks.show(b,ctrl,rect)
-        elif self.rocks:self.rocks.hide()
         # Native SM5 draws all bases and troops, including independent soldier
         # squads. Fill only missing extended officer rings in the overview.
         from factions import three_way,native_side
@@ -284,7 +277,6 @@ class Minimap(PassiveLayer):
                 (t==side or (abs(pos[0]-p[0])<.1 and abs(pos[1]-p[1])<.1))]
         self.draw(rect,projection(b),points,fire)
     def hide(self):
-        if self.rocks:self.rocks.hide()
         self.fog.release()
         self.clear_icons()
     def clear_icons(self):

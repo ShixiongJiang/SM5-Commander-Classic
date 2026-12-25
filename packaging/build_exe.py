@@ -62,7 +62,15 @@ def package_files():
     names = sorted(tracked.decode('utf8').split('\0'))
     for required in ('src/player_company.py', 'src/player_options.py', 'src/guandu_pressure.py',
                      'src/player_gauge.py', 'src/player_combat.py', 'src/adviser_tactics.py',
-                     'src/last_pursuit.py', 'src/officer_doctrines.py', 'src/san14.py'):
+                     'src/last_pursuit.py', 'src/officer_doctrines.py', 'src/san14.py',
+                     'src/actor_layout.py', 'src/battle_scale.py', 'src/contact_banks.py',
+                     'src/crowd_radius.py', 'src/crowd_restart.py', 'src/crowd_setting.py',
+                     'src/crowd_tc.py', 'src/crowd_tc_bodies.py', 'src/crowd_tc_collision.py',
+                     'src/crowd_tc_draw.py', 'src/crowd_tc_gear.py', 'src/crowd_tc_hits.py',
+                     'src/crowd_tc_staging.py', 'src/crowd_trial.py', 'src/duel_ai.py',
+                     'src/duel_rules.py', 'src/musou_damage.py', 'src/native_discord.py',
+                     'src/native_ranking.py', 'src/renbu.py', 'src/wall_defense.py',
+                     'src/wall_departure.py'):
         if required not in names:
             raise ValueError('Missing tracked Classic module: ' + required)
     for name in names:
@@ -107,7 +115,7 @@ def build(out):
         # Authenticate both the file path and the exact bytes shipped in earlier EXEs.
         upgrade = temp / 'upgrade.sha256'
         known = set()
-        for version in ('1.1.0', '1.1.1', '1.1.2', '1.1.3', 'content'):
+        for version in ('1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.1.4', 'content'):
             manifest = HERE / f'upgrade-{version}.sha256'
             for line in manifest.read_text(encoding='utf8').splitlines():
                 digest, name = line.split(' ', 1)

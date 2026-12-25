@@ -1,4 +1,5 @@
 """Local opening exposure for Cao Cao's field formations in 官渡 208."""
+import actor_layout as slots_tc
 from struct import Struct
 
 YUAN = 12
@@ -26,7 +27,7 @@ def _events(field):
     if not raw or len(raw) != 4:
         return None
     manager = _WORD.unpack(raw)[0]
-    script = _WORD.pack(field.p + 0xc7320 + scene.s5)
+    script = _WORD.pack(field.p + slots_tc.STAGE + scene.s5)
     if manager <= 0x100000 or manager > 0xffffe000 or read(manager + 0x1b00, 4) != script:
         return None
     size = (n + 7) // 8
